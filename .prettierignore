@@ -5,4 +5,3 @@ pnpm-lock.yaml
 
 tests/generated
 tests/migrations
-src/migrations/

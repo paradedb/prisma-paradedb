@@ -19,9 +19,6 @@ await admin.connect();
 try {
   await admin.query(`CREATE DATABASE ${database}`);
   try {
-    await admin.query(
-      `ALTER DATABASE ${database} SET search_path TO public, paradedb`,
-    );
     url.pathname = "/" + database;
     url.searchParams.delete("database");
     url.searchParams.delete("dbname");

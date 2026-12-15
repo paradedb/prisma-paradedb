@@ -15,8 +15,7 @@
     "vector search",
     "faceted search",
     "facets",
-    "aggregations",
-    "prisma-orm-extension"
+    "aggregations"
   ],
   "homepage": "https://github.com/paradedb/prisma-paradedb",
   "bugs": {
@@ -59,8 +58,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist",
-    "LICENSE-APACHE"
+    "dist"
   ],
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
@@ -73,12 +71,12 @@
   },
   "peerDependencies": {
     "@prisma/orm-family-sql": "8.0.0-rc.28",
-    "@prisma/orm-framework": "8.0.0-rc.28",
-    "@prisma/orm-postgres": "8.0.0-rc.28",
-    "@prisma/orm-toolchain": "8.0.0-rc.28"
+    "@prisma/orm-postgres": "8.0.0-rc.28"
   },
   "devDependencies": {
     "@prisma/cli-engine": "0.10.4",
+    "@prisma/orm-framework": "8.0.0-rc.28",
+    "@prisma/orm-toolchain": "8.0.0-rc.28",
     "@types/node": "^26.0.1",
     "@types/pg": "8.20.4",
     "pg": "8.22.0",

@@ -55,19 +55,22 @@ cat >package.json <<'JSON'
 }
 JSON
 
-pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" \
-  "@prisma/orm-framework@${PRISMA_VERSION}" "@prisma/orm-toolchain@${PRISMA_VERSION}" "${TARBALL}"
+pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" "${TARBALL}"
 
 cat >smoke.mjs <<JSON
 import assert from "node:assert/strict";
+import manifest from "${PKG_NAME}/package.json" with { type: "json" };
 import { search, tokenizer, indexing } from "${PKG_NAME}";
 import pack from "${PKG_NAME}/pack";
 import control from "${PKG_NAME}/control";
 import runtime from "${PKG_NAME}/runtime";
 import { paradedbIndexTypes } from "${PKG_NAME}/index-types";
 assert.equal(pack.id, runtime.id);
+assert.equal(pack.version, manifest.version);
+assert.equal(control.version, manifest.version);
+assert.equal(runtime.version, manifest.version);
 assert.equal(pack.indexTypes, paradedbIndexTypes);
-assert.ok(control.contractSpace);
+assert.equal(control.indexTypes, pack.indexTypes);
 assert.equal(search.fuzzy("keyboard", 1).buildAst().kind, "raw-expr");
 assert.equal(indexing.paradedbField("description", tokenizer.simple()).column, "description");
 JSON

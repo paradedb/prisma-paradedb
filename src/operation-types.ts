@@ -6,7 +6,7 @@ import type {
 import type { operations } from "./operations.ts";
 
 // Prisma binds each method to the contract's codec map when emitting its types.
-type Methods<CT extends CodecTypesBase> = {
+export type QueryOperationTypes<CT extends CodecTypesBase> = {
   [K in keyof typeof operations]: {
     readonly self: (typeof operations)[K]["self"];
     readonly impl: (
@@ -22,7 +22,6 @@ type Methods<CT extends CodecTypesBase> = {
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest]
   ? Rest
   : never;
-export type QueryOperationTypes<CT extends CodecTypesBase> = Methods<CT>;
 export interface QueryOperationTypesForCodecs extends QueryOperationTypesFunction {
   readonly queryOperationTypes: QueryOperationTypes<this["codecTypes"]>;
 }
