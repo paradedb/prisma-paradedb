@@ -462,7 +462,12 @@ describe("synonym expansion", () => {
       "shop_synonyms_idx",
       "red sofa",
     ]);
-    const rows = await db.query(plan);
+    const rows = await diagnostics.synonymExpansion(
+      db,
+      "shop_synonyms_idx",
+      "red sofa",
+    );
+    assert.deepStrictEqual(rows, await db.query(plan));
     assert.deepStrictEqual(rows[0], {
       position: 0,
       token: "red",
@@ -621,12 +626,8 @@ describe("vector search", () => {
 
   it("reads vector configuration and segment metadata", async () => {
     const index = "mock_items_search_idx";
-    const [config] = await db.query(
-      diagnostics.vectorConfig(index, "embedding").build(db.raw.sql),
-    );
-    const [segment] = await db.query(
-      diagnostics.vectorInfo(index, "embedding").build(db.raw.sql),
-    );
+    const [config] = await diagnostics.vectorConfig(db, index, "embedding");
+    const [segment] = await diagnostics.vectorInfo(db, index, "embedding");
     assert.equal(segment.vector_field, "embedding");
     assert.equal(segment.quantized, config.quantized);
   });
