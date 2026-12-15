@@ -186,7 +186,7 @@ export function vectorInfo(index: string, field: string) {
         vector_empty_clusters::text, vector_total_rows::text, quantized,
         to_jsonb(layers) AS layers, to_jsonb(quantizer_kinds) AS quantizer_kinds,
         bytes_per_row
-      FROM paradedb.vector_info(${index}::regclass, ${field}::text)`,
+      FROM pdb.vector_info(${index}::regclass, ${field}::text)`,
     {
       segno: text,
       vector_field: text,
@@ -208,7 +208,7 @@ export function vectorInfo(index: string, field: string) {
 
 export function vectorConfig(index: string, field: string) {
   return rows<VectorConfig>(
-    sql`SELECT index_oid, quantized, to_jsonb(layers) AS layers, bytes_per_row, settings_version FROM paradedb.vector_config(${index}::regclass, ${field}::text)`,
+    sql`SELECT index_oid, quantized, to_jsonb(layers) AS layers, bytes_per_row, settings_version FROM pdb.vector_config(${index}::regclass, ${field}::text)`,
     {
       index_oid: "pg/oid@1",
       quantized: bool,
@@ -231,7 +231,7 @@ export function vectorEstimatorInfo(
           queries.map((query) => sql`${JSON.stringify(query)}::pdb.vector`),
         )}]::pdb.vector[]`;
   return rows<VectorEstimatorInfo>(
-    sql`SELECT * FROM paradedb.vector_estimator_info(${index}::regclass, ${field}::text${queryArg})`,
+    sql`SELECT * FROM pdb.vector_estimator_info(${index}::regclass, ${field}::text${queryArg})`,
     {
       depth: int,
       bias: "pg/float4@1",
