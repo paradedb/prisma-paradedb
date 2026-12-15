@@ -36,7 +36,7 @@
 
 ## ParadeDB for Prisma
 
-The official [Prisma](https://www.prisma.io/) integration for ParadeDB. Get started with the [setup guide](https://www.paradedb.com/docs/start/connect-your-app).
+The official [Prisma](https://www.prisma.io/) integration for ParadeDB. Get started with the [setup guide](https://www.paradedb.com/docs/start/connect-your-app#prisma).
 
 ## Requirements & Compatibility
 
