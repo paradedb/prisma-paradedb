@@ -1,4 +1,5 @@
 import type { SqlQueryPlan } from "@prisma/orm-family-sql/relational-core";
+import type { AsyncIterableResult } from "@prisma/orm-postgres/components/runtime";
 import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
 import { sql, join, namedArgs, type SQL } from "./sql.ts";
 
@@ -13,7 +14,7 @@ type Diagnostic<Row> = SQL & { build(tag: Statement): SqlQueryPlan<Row> };
 
 type Database = {
   raw: { sql: Statement };
-  query<Row>(plan: SqlQueryPlan<Row>): PromiseLike<Row[]>;
+  query<Row>(plan: SqlQueryPlan<Row>): AsyncIterableResult<Row>;
 };
 
 // With a database, execute the same typed plan that callers can build manually.
@@ -32,12 +33,12 @@ function diagnostic<Args extends unknown[], Row>(
     );
   }
 
-  function run(db: Database, ...args: Args): Promise<Row[]>;
+  function run(db: Database, ...args: Args): AsyncIterableResult<Row>;
   function run(...args: Args): Diagnostic<Row>;
   function run(...args: Args | [Database, ...Args]) {
     if (!hasDatabase(args)) return build(...args);
     const [db, ...params] = args;
-    return Promise.resolve(db.query(build(...params).build(db.raw.sql)));
+    return db.query(build(...params).build(db.raw.sql));
   }
   return run;
 }

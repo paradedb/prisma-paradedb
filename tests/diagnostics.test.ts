@@ -53,6 +53,18 @@ describe("ParadeDB index diagnostics helpers", () => {
     );
   });
 
+  it("supports async iteration and Prisma result methods in transactions", async () => {
+    await db.transaction(async (tx) => {
+      const first = await diagnostics.verifyIndex(tx, index).firstOrThrow();
+      assert.ok(first.passed);
+      let total = 0;
+      for await (const segment of diagnostics.indexSegments(tx, index)) {
+        total += segment.num_docs;
+      }
+      assert.equal(total, 1);
+    });
+  });
+
   it("verifies one index", async () => {
     const rows = await diagnostics.verifyIndex(db, index, {
       heapAllIndexed: true,
