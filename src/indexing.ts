@@ -145,7 +145,7 @@ export function vectorField(
 ): SqlExpression;
 export function vectorField(
   column: string | ColumnRef,
-  metric: VectorMetric = "l2",
+  metric: VectorMetric = "cosine",
   type?: VectorType,
 ) {
   if (!["l2", "cosine", "ip"].includes(metric))
