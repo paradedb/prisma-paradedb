@@ -579,6 +579,3 @@ export function negativeInnerProduct<
 >(field: L, value: R, kind?: "pdb.vector" | "vector") {
   return distance(field, value, "<#>", kind);
 }
-
-/** @deprecated Use negativeInnerProduct for the SQL <#> operator. */
-export const innerProduct = negativeInnerProduct;
