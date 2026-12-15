@@ -643,6 +643,11 @@ describe("vector search", () => {
 
 describe("Prisma collection methods", () => {
   const items = db.orm.public.Item;
+  it("omits search methods for indexes without the primary key", () => {
+    // @ts-expect-error The generated search needs an indexed primary key.
+    assert.equal(db.orm.public.Document.using.without_key, undefined);
+  });
+
   it("searches by logical index name and ranks matches", async () => {
     const rows = await items.using
       .mock_items_search_idx("running shoes")

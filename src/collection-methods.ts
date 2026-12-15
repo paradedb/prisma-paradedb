@@ -9,14 +9,32 @@ import {
   type UniqueIndexNamesOfType,
   uniqueIndexNamesOfType,
 } from "@prisma/orm-family-sql/relational-core/index-reference";
-import type { Field } from "./sql.ts";
+import { identifier, type Field } from "./sql.ts";
 import type { ParseOptions } from "./search.ts";
 
 type VectorCodec = "paradedb/vector@1" | "paradedb/pgvector@1";
-type SearchNames<M extends CollectionMethodModelType> = M["table"] extends {
-  primaryKey: { columns: readonly [string] };
+// indexExpression renders a comma-separated list of quoted storage names.
+// Only a direct column can be used for the generated parse and score calls.
+type Quoted<K extends string> = K extends `${infer A}"${infer B}`
+  ? `${A}""${Quoted<B>}`
+  : K;
+type WithKey<I, K extends string> = I extends { columns: readonly (infer C)[] }
+  ? K extends C
+    ? I
+    : never
+  : I extends { expression: infer E extends string }
+    ? `, ${E}, ` extends `${string}, "${Quoted<K>}", ${string}`
+      ? I
+      : never
+    : never;
+type SearchNames<
+  M extends CollectionMethodModelType,
+  I = M["table"]["indexes"][number],
+> = M["table"] extends {
+  primaryKey: { columns: readonly [infer K extends string] };
 }
-  ? UniqueIndexNamesOfType<M["table"]["indexes"][number], "paradedb">
+  ? UniqueIndexNamesOfType<I, "paradedb"> &
+      UniqueIndexNamesOfType<WithKey<I, K>, "paradedb">
   : never;
 type Methods<M extends CollectionMethodModelType> = {
   [Name in SearchNames<M>]: {
@@ -109,8 +127,15 @@ export const collectionMethods: CollectionMethodContribution = {
     const methods: Record<string, CollectionMethodBody> = Object.create(null);
     const key = table.primaryKey?.columns;
     if (key?.length === 1) {
-      for (const name of uniqueIndexNamesOfType(table.indexes, "paradedb")) {
-        methods[name] = search(Object.keys(fields), key[0]);
+      const names = new Set(uniqueIndexNamesOfType(table.indexes, "paradedb"));
+      const column = key[0];
+      for (const index of table.indexes) {
+        const name = index.prefix ?? index.name;
+        if (!name || !names.has(name)) continue;
+        const indexed =
+          index.columns?.includes(column) ??
+          `, ${index.expression}, `.includes(`, ${identifier(column)}, `);
+        if (indexed) methods[name] = search(Object.keys(fields), column);
       }
     }
     for (const [name, field] of Object.entries(fields)) {
