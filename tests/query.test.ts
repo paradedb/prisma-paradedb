@@ -699,6 +699,13 @@ describe("Prisma collection methods", () => {
       .using.pg_embedding_nearest([1, 0, 0])
       .all();
     assert.deepStrictEqual(rows, [{ id: 2 }, { id: 3 }]);
+    // Cosine would rank the longer parallel vector first.
+    await items.where({ id: 3 }).update({ pg_embedding: [10, 0, 0] });
+    const closest = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0.1, 0], 0.2)
+      .all();
+    assert.deepStrictEqual(closest, [{ id: 2 }]);
     const exact = await model
       .where((i) => i.id.gt(1))
       .using.pg_embedding_nearest([1, 0, 0], 0)
@@ -706,7 +713,7 @@ describe("Prisma collection methods", () => {
     assert.deepStrictEqual(exact, [{ id: 2 }]);
   });
 
-  it("orders by cosine distance on a mapped field", async () => {
+  it("orders by L2 distance on a mapped field", async () => {
     const [row] = await items.where({ id: 3 }).all();
     const near = await items.using
       .features_nearest(row.features, 0.001)

@@ -55,7 +55,7 @@ function functions({ fns }: CollectionMethodTools) {
   return fns as {
     paradeDbParse(field: Field, query: string, options?: ParseOptions): unknown;
     paradeDbScore(field: Field): { desc(): unknown };
-    paradeDbCosineDistance(
+    paradeDbL2Distance(
       field: Field,
       vector: readonly number[],
     ): { asc(): unknown };
@@ -90,10 +90,7 @@ function search(fields: string[]): CollectionMethodBody {
 function nearest(name: string, nullable: boolean): CollectionMethodBody {
   return (collection, vector: readonly number[], maxDistance?: number) => {
     const distance = (model: unknown, tools: CollectionMethodTools) =>
-      functions(tools).paradeDbCosineDistance(
-        (model as Accessor)[name],
-        vector,
-      );
+      functions(tools).paradeDbL2Distance((model as Accessor)[name], vector);
     if (maxDistance !== undefined) {
       collection = collection.where((model, tools) =>
         functions(tools).lte(distance(model, tools), maxDistance),
