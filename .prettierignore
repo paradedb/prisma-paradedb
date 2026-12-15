@@ -1,0 +1,7 @@
+dist
+coverage
+pnpm-lock.yaml
+*.json5
+
+tests/generated
+tests/migrations
