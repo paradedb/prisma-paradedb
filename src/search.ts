@@ -573,9 +573,12 @@ export function l2Distance<
   return distance(field, value, "<->", kind);
 }
 
-export function innerProduct<
+export function negativeInnerProduct<
   L extends VectorField,
   R extends readonly number[] | VectorField,
 >(field: L, value: R, kind?: "pdb.vector" | "vector") {
   return distance(field, value, "<#>", kind);
 }
+
+/** @deprecated Use negativeInnerProduct for the SQL <#> operator. */
+export const innerProduct = negativeInnerProduct;

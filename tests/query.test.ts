@@ -500,7 +500,7 @@ describe("vector search", () => {
   for (const [metric, operator] of [
     [search.l2Distance, "<->"],
     [search.cosineDistance, "<=>"],
-    [search.innerProduct, "<#>"],
+    [search.negativeInnerProduct, "<#>"],
   ] as const) {
     it(`orders by ${metric.name}`, async () => {
       const plan = ids
@@ -514,6 +514,22 @@ describe("vector search", () => {
     });
   }
 
+  it("returns the negative dot product for both vector types", async () => {
+    await client.query(
+      "UPDATE mock_items SET pg_embedding = '[1,2,3]' WHERE id = 1",
+    );
+    const plan = ids
+      .select((f, fn) => ({
+        native: search.negativeInnerProduct(f.embedding, f.embedding),
+        pg: fn.paradeDbNegativeInnerProduct(f.pg_embedding, [4, 5, 6]),
+      }))
+      .where((f, fn) => fn.eq(f.id, 1))
+      .build();
+    const [row] = await db.query(plan);
+    assert.ok(row.native < 0);
+    assert.equal(row.pg, -32);
+  });
+
   it("checks column types and preserves distance nullability", async () => {
     const plan = ids
       .select((f) => {
@@ -526,7 +542,7 @@ describe("vector search", () => {
         return {
           required: search.cosineDistance(f.embedding, vector),
           optional: search.l2Distance(f.pg_embedding, [1, 0, 0]),
-          both: search.innerProduct(f.pg_embedding, f.pg_embedding),
+          both: search.negativeInnerProduct(f.pg_embedding, f.pg_embedding),
         };
       })
       .where((f, fn) => fn.eq(f.id, 2))
@@ -545,7 +561,7 @@ describe("vector search", () => {
       .select((f, fn) => ({
         cosine: fn.paradeDbCosineDistance(f.embedding, vector),
         l2: fn.paradeDbL2Distance(f.embedding, vector),
-        inner: fn.paradeDbInnerProduct(f.embedding, vector),
+        inner: fn.paradeDbNegativeInnerProduct(f.embedding, vector),
       }))
       .orderBy((f, fn) => fn.paradeDbCosineDistance(f.embedding, vector))
       .limit(5)
@@ -554,7 +570,7 @@ describe("vector search", () => {
       .select((f) => ({
         cosine: search.cosineDistance(f.embedding, vector),
         l2: search.l2Distance(f.embedding, vector),
-        inner: search.innerProduct(f.embedding, vector),
+        inner: search.negativeInnerProduct(f.embedding, vector),
       }))
       .orderBy((f) => search.cosineDistance(f.embedding, vector))
       .limit(5)

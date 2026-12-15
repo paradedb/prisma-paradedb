@@ -42,7 +42,7 @@ const fieldOperations = {
 const vectorOperations = {
   paradeDbCosineDistance: { impl: search.cosineDistance },
   paradeDbL2Distance: { impl: search.l2Distance },
-  paradeDbInnerProduct: { impl: search.innerProduct },
+  paradeDbNegativeInnerProduct: { impl: search.negativeInnerProduct },
 } as const;
 
 export const operations = { ...fieldOperations, ...vectorOperations };
