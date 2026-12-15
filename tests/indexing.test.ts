@@ -22,7 +22,7 @@ describe("ParadeDB indexing helpers", () => {
     assert.equal(idx.where, "id > 0");
     assert.match(
       idx.expression,
-      /"description".*::pdb.simple.*"in_stock".*"embedding" pdb\.vector_l2_ops/,
+      /"description".*::pdb.simple.*"in_stock".*"embedding" pdb\.vector_cosine_ops/,
     );
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
   });
@@ -192,7 +192,7 @@ describe("ParadeDB indexing helpers", () => {
   it("creates a vector index with build options", async () => {
     const fields = indexing.indexExpression(
       "id",
-      indexing.vectorField("embedding"),
+      indexing.vectorField("embedding", "l2"),
     );
     const ddl = indexing.createIndexSql("vectors", "vectors_idx", fields, {
       trainingSampleRatio: 0.01,
@@ -204,6 +204,7 @@ describe("ParadeDB indexing helpers", () => {
       backgroundLayerSizes: "100MB, 1GB",
       mutableSegmentRows: 0,
     });
+    assert.match(ddl, /pdb\.vector_l2_ops/);
     assert.match(ddl, /quantization='0'.*mutable_segment_rows=0/);
     await client.query(
       "CREATE TEMP TABLE vectors(id int primary key, embedding pdb.vector(8))",
@@ -225,7 +226,7 @@ describe("ParadeDB indexing helpers", () => {
   });
 
   for (const makeColumn of [indexing.vector, indexing.pgvector]) {
-    it(`uses ParadeDB Top-K with ${makeColumn.name}`, async () => {
+    it(`uses ParadeDB Top-K by default with ${makeColumn.name}`, async () => {
       const column = makeColumn({ dimensions: 3 });
       const table = makeColumn.name + "_products";
       await client.query(
@@ -240,7 +241,7 @@ describe("ParadeDB indexing helpers", () => {
           table + "_idx",
           indexing.indexExpression(
             "id",
-            indexing.vectorField("embedding", "cosine", column),
+            indexing.vectorField("embedding", undefined, column),
           ),
         ),
       );
