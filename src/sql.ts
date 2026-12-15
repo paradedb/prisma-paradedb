@@ -44,10 +44,10 @@ export function syntax(text: string) {
 }
 
 export function join(values: readonly Value[]) {
-  return values.reduce<SQL>(
-    (result, v, i) => (i ? sql`${result}, ${v}` : sql`${v}`),
-    sql``,
-  );
+  // Keep the SQL expression flat even for thousands of bound terms.
+  const parts = Array<string>(values.length + 1).fill(", ");
+  parts[0] = parts[values.length] = "";
+  return sql(Object.assign(parts, { raw: parts }), ...values);
 }
 
 // PostgreSQL named arguments. Omit only undefined so false and zero survive.

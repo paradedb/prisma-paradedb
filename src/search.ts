@@ -45,7 +45,8 @@ export function fuzzy(
   if (!Number.isInteger(distance) || distance < 0 || distance > 2)
     throw new RangeError("Fuzzy distance must be 0, 1 or 2");
   const args = [numeric(distance)];
-  if (prefix !== undefined) args.push(prefix ? "t" : "f");
+  if (prefix !== undefined || transpositionCostOne !== undefined)
+    args.push(prefix ? "t" : "f");
   if (transpositionCostOne !== undefined)
     args.push(transpositionCostOne ? "t" : "f");
 
@@ -430,13 +431,19 @@ export class Agg extends ExpressionImpl<{
     this.windowBaseExpr = windowBaseExpr;
   }
 
+  private filtered = false;
+
   filter(where: Field): Agg {
+    if (this.filtered)
+      throw new Error("Combine predicates in a single aggregate filter");
     const expr = json`${this} FILTER (WHERE ${where})`;
-    return new Agg(
+    const result = new Agg(
       expr,
       json`${this.windowBaseExpr} FILTER (WHERE ${where}) OVER ()`,
       expr,
     );
+    result.filtered = true;
+    return result;
   }
 
   over(): SQL<"pg/jsonb@1"> {
