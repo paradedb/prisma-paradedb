@@ -57,7 +57,7 @@ bash scripts/run_tests.sh --test-name-pattern=score tests/query.test.ts
 
 Tests generate `coverage/lcov.info` using Node's built-in coverage reporter.
 
-`pnpm db:setup` starts a ParadeDB container via Docker. `bash scripts/run_tests.sh` also starts the container when needed and passes its connection URL to the tests. Set `DATABASE_URL` to connect to an existing test server. The test role needs `CREATEDB` to create a disposable database for Prisma migrations. The default container is `prisma-paradedb` on port `5432`.
+`pnpm db:setup` starts a ParadeDB container via Docker. `bash scripts/run_tests.sh` also starts the container when needed and passes its connection URL to the tests. Set `DATABASE_URL` to use an empty test database with ParadeDB installed. Only the `prisma db init` test requires `CREATEDB` and skips without it. The default container is `prisma-paradedb` on port `5432`.
 
 Local container startup supports `PARADEDB_HOST` (default `127.0.0.1`), `PARADEDB_PORT` (default `5432`), `PARADEDB_WAIT_ATTEMPTS` (default `30`), and `PARADEDB_WAIT_INTERVAL` (default `2` seconds).
 

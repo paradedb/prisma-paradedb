@@ -1,2 +1,7 @@
+overrides:
+  esbuild@>=0.17.0 <0.28.1: ">=0.28.1"
+
+# pnpm 11 hard-fails (ERR_PNPM_IGNORED_BUILDS) on unapproved build scripts;
+# esbuild (used by Prisma) needs to compile, so allow it explicitly.
 allowBuilds:
   esbuild: true

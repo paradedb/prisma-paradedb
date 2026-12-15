@@ -1,5 +1,5 @@
 import type { SqlRuntimeExtensionDescriptor } from "@prisma/orm-family-sql/runtime";
-import { operations } from "./operations.ts";
+import { operations } from "./operation-types.ts";
 import pack from "./pack.ts";
 
 const descriptor: SqlRuntimeExtensionDescriptor<"postgres"> = {

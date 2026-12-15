@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  esbuild@>=0.17.0 <0.28.1: '>=0.28.1'
+
 importers:
 
   .:

@@ -1,5 +1,5 @@
 import type { SqlControlExtensionDescriptor } from "@prisma/orm-family-sql/family/control";
-import { operations } from "./operations.ts";
+import { operations } from "./operation-types.ts";
 import pack from "./pack.ts";
 
 const descriptor: SqlControlExtensionDescriptor<"postgres"> = {
