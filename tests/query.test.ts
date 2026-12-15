@@ -506,3 +506,52 @@ describe("vector search", () => {
     assert.deepStrictEqual(await db.query(plan), [{ id: 3 }]);
   });
 });
+
+describe("reciprocal rank fusion", () => {
+  const text = items
+    .select((f) => ({ id: f.id, score: search.score(f.id) }))
+    .where((f) => search.matchAny(f.description, "running shoes"))
+    .orderBy("score", { direction: "desc" })
+    .orderBy("id")
+    .limit(20);
+  const vector = items
+    .select((f) => ({
+      id: f.id,
+      distance: search.cosineDistance(f.embedding, [1, 2, 3, 4, 5, 6, 7, 8]),
+    }))
+    .where((f) => search.all(f.id))
+    .orderBy("distance")
+    .orderBy("id")
+    .limit(20);
+  it("combines limited typed queries with stable ties and bound inputs", async () => {
+    const plan = search
+      .rrf(text, vector, { vectorWeight: 0.7, limit: 5 })
+      .build(db.raw.sql);
+    const { sql, params } = db.toSql(plan);
+    assert.ok(params.includes("running shoes"));
+    assert.ok(!sql.includes("running shoes"));
+    const scores = new Map<number, number>();
+    for (const [query, weight] of [
+      [text, 1],
+      [vector, 0.7],
+    ] as const) {
+      const rows = await db.query<{ id: number }>(query.build());
+      rows.forEach(({ id }, index) =>
+        scores.set(id, (scores.get(id) ?? 0) + weight / (61 + index)),
+      );
+    }
+    const expected = [...scores]
+      .map(([id, score]) => ({ id, score }))
+      .sort((a, b) => b.score - a.score || a.id - b.id)
+      .slice(0, 5);
+    assert.deepStrictEqual(await db.query(plan), expected);
+  });
+  it("rejects invalid weights, rank constants and limits", () => {
+    assert.throws(() => search.rrf(text, vector, { k: -1 }), RangeError);
+    assert.throws(() => search.rrf(text, vector, { limit: 0 }), RangeError);
+    assert.throws(
+      () => search.rrf(text, vector, { textWeight: Infinity }),
+      RangeError,
+    );
+  });
+});

@@ -522,3 +522,4 @@ export function innerProduct(
 ) {
   return distance`${field} <#> ${vector(field, value, kind)}`;
 }
+export { rrf, type RrfOptions } from "./rrf.ts";
