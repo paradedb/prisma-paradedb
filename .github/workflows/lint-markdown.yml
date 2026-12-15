@@ -1,0 +1,37 @@
+# workflows/lint-markdown.yml
+#
+# Lint Markdown
+# Lint Markdown files using markdownlint and Prettier.
+
+name: Lint Markdown
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.md"
+      - "**/*.mdx"
+      - ".github/workflows/lint-markdown.yml"
+      - ".markdownlint.yaml"
+      - ".prettierignore"
+      - ".prettierrc"
+  workflow_dispatch:
+
+concurrency:
+  group: lint-markdown-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint-markdown:
+    name: Lint Markdown Files
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Git Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Lint Markdown
+        uses: paradedb/actions/lint-markdown@8f17ece584400f0113ff8ddb1b14f28b6fd10050 # v14

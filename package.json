@@ -1,0 +1,97 @@
+{
+  "name": "@paradedb/prisma-paradedb",
+  "version": "0.1.0",
+  "description": "The official Prisma integration for ParadeDB.",
+  "keywords": [
+    "paradedb",
+    "prisma",
+    "postgres",
+    "postgresql",
+    "search",
+    "bm25",
+    "text search",
+    "full text search",
+    "hybrid search",
+    "vector search",
+    "faceted search",
+    "facets",
+    "aggregations",
+    "prisma-orm-extension"
+  ],
+  "homepage": "https://github.com/paradedb/prisma-paradedb",
+  "bugs": {
+    "url": "https://github.com/paradedb/prisma-paradedb/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/paradedb/prisma-paradedb.git"
+  },
+  "license": "MIT",
+  "author": "ParadeDB, Inc.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./control": {
+      "types": "./dist/control.d.ts",
+      "import": "./dist/control.js"
+    },
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./pack": {
+      "types": "./dist/pack.d.ts",
+      "import": "./dist/pack.js"
+    },
+    "./operation-types": {
+      "types": "./dist/operation-types.d.ts",
+      "import": "./dist/operation-types.js"
+    },
+    "./index-types": {
+      "types": "./dist/index-types.d.ts",
+      "import": "./dist/index-types.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc --project tsconfig.build.json",
+    "db:setup": "bash scripts/run_paradedb.sh",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "pnpm generate && node scripts/run_node_tests.mjs",
+    "typecheck": "pnpm generate && tsc --noEmit",
+    "generate": "cd tests && prisma contract emit"
+  },
+  "peerDependencies": {
+    "@prisma/orm-family-sql": "8.0.0-rc.28",
+    "@prisma/orm-framework": "8.0.0-rc.28",
+    "@prisma/orm-postgres": "8.0.0-rc.28",
+    "@prisma/orm-toolchain": "8.0.0-rc.28"
+  },
+  "devDependencies": {
+    "@prisma/cli-engine": "0.10.4",
+    "@types/node": "^26.0.1",
+    "@types/pg": "8.20.4",
+    "pg": "8.22.0",
+    "prettier": "^3.9.6",
+    "prisma": "8.0.0-rc.39",
+    "temporal-polyfill": "^1.0.8",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "pnpm@11.23.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@prisma/orm-extension-paradedb": "8.0.0-rc.28",
+    "arktype": "^2.2.10"
+  }
+}

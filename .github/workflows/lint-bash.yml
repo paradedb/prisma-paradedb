@@ -1,0 +1,33 @@
+# workflows/lint-bash.yml
+#
+# Lint Bash
+# Lint and enforce good practices for Bash scripts.
+
+name: Lint Bash
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "**/*.sh"
+      - ".github/workflows/lint-bash.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: lint-bash-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint-bash:
+    name: Lint Bash Scripts
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Git Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Lint Bash
+        uses: paradedb/actions/lint-bash@8f17ece584400f0113ff8ddb1b14f28b6fd10050 # v14
