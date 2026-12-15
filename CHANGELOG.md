@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-15
+
+### Changed
+
+- Switch to npm trusted publishing via GitHub Actions. No API or runtime changes.
+
 ## [0.1.0] - 2026-12-15
 
 ### Added
