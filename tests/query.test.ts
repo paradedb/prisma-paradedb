@@ -643,6 +643,34 @@ describe("vector search", () => {
 
 describe("Prisma collection methods", () => {
   const items = db.orm.public.Item;
+  it("ranks whole rows with and without a primary key", async () => {
+    await client.query(`
+      CREATE TABLE documents (heading text, body text);
+      INSERT INTO documents VALUES ('first', 'shoes shoes shoes'), ('shoes', 'second'), ('other', 'third');
+      CREATE INDEX documents_search ON documents USING paradedb (heading, body);
+    `);
+    try {
+      for (const keyed of [false, true]) {
+        if (keyed)
+          await client.query(
+            "ALTER TABLE documents ADD COLUMN id serial PRIMARY KEY",
+          );
+        const rows = await db.orm.public.Document.select("title")
+          .using.documents_search("shoes")
+          .all();
+        const expected = await client.query(`
+          SELECT heading AS title FROM documents
+          WHERE documents @@@ pdb.parse('shoes')
+          ORDER BY pdb.score(documents) DESC
+        `);
+        assert.equal(rows.length, 2);
+        assert.deepStrictEqual(rows, expected.rows);
+      }
+    } finally {
+      await client.query("DROP TABLE documents");
+    }
+  });
+
   it("searches by logical index name and ranks matches", async () => {
     const rows = await items.using
       .mock_items_search_idx("running shoes")

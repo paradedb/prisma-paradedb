@@ -72,6 +72,22 @@ export const contract = defineContract(
             }),
           ],
         })),
+        Document: model("Document", {
+          fields: {
+            title: field.column(textColumn).column("heading"),
+            body: field.column(textColumn),
+          },
+        }).sql(({ cols, constraints }) => ({
+          table: "documents",
+          indexes: [
+            constraints.index({
+              name: "documents_search",
+              type: "paradedb",
+              options: indexOptions({ targetSegmentCount: 1 }),
+              expression: indexExpression(cols.title, cols.body),
+            }),
+          ],
+        })),
       },
     };
   },
