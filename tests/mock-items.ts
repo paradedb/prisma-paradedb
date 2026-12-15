@@ -15,7 +15,14 @@ import {
   postgresDriver,
   sql,
 } from "@prisma/orm-postgres/contract-builder";
-import { pgvector, indexOptions } from "../src/indexing.ts";
+import { simple } from "../src/tokenizer.ts";
+import {
+  pgvector,
+  indexOptions,
+  indexExpression,
+  paradedbField,
+  vectorField,
+} from "../src/indexing.ts";
 import paradedb from "../src/pack.ts";
 
 export const contract = defineContract(
@@ -43,27 +50,26 @@ export const contract = defineContract(
     });
     return {
       models: {
-        Item: Item.sql(({ cols, constraints }) => ({
+        Item: Item.sql(({ constraints }) => ({
           table: "mock_items",
           indexes: [
-            constraints.index(
-              [
-                cols.id,
-                cols.description,
-                cols.category,
-                cols.rating,
-                cols.in_stock,
-                cols.created_at,
-                cols.metadata,
-                cols.weight_range,
-                cols.embedding,
-              ],
-              {
-                name: "mock_items_search_idx",
-                type: "paradedb",
-                options: indexOptions({ targetSegmentCount: 1 }),
-              },
-            ),
+            constraints.index({
+              name: "mock_items_search_idx",
+              type: "paradedb",
+              options: indexOptions({ targetSegmentCount: 1 }),
+              expression: indexExpression(
+                "id",
+                paradedbField("description", simple()),
+                "category",
+                "rating",
+                "in_stock",
+                "created_at",
+                "metadata",
+                "weight_range",
+                vectorField("embedding", "l2", "vector"),
+              ),
+              where: sql`id > 0`,
+            }),
           ],
         })),
       },

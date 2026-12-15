@@ -3,9 +3,8 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { sql } from "@prisma/orm-postgres/contract-builder";
-import type { SQL } from "../src/sql.ts";
 import { indexing, tokenizer } from "../src/index.ts";
-import { client, db, connectionString } from "./db.ts";
+import { client, connectionString } from "./db.ts";
 import contract from "./generated/contract.json" with { type: "json" };
 
 describe("ParadeDB indexing helpers", () => {
@@ -15,14 +14,15 @@ describe("ParadeDB indexing helpers", () => {
 
   after(() => client.end());
 
-  function ddl(statement: SQL) {
-    return db.toSql(db.raw.sql`${statement}`.affectedCount().build()).sql;
-  }
-
   it("emits the access method and options in the Prisma contract", () => {
     const [idx] =
       contract.storage.namespaces.public.entries.table.mock_items.indexes;
     assert.equal(idx.type, "paradedb");
+    assert.equal(idx.where, "id > 0");
+    assert.match(
+      idx.expression,
+      /"description".*::pdb.simple.*"embedding" vector_l2_ops/,
+    );
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
   });
 
@@ -77,7 +77,7 @@ describe("ParadeDB indexing helpers", () => {
 
   it("quotes identifiers", () => {
     assert.equal(
-      ddl(indexing.paradedbIndex('idx"1').on("items", "id")),
+      indexing.createIndexSql("items", 'idx"1', indexing.indexExpression("id")),
       `CREATE INDEX "idx""1" ON "items" USING paradedb ("id")`,
     );
   });
@@ -91,22 +91,22 @@ describe("ParadeDB indexing helpers", () => {
     await client.query(
       "CREATE TEMP TABLE products(id int primary key,title text,metadata jsonb)",
     );
-    const statement = ddl(
-      indexing
-        .paradedbIndex("products_idx", {
-          concurrently: true,
-          searchTokenizer: tokenizer.simple({ lowercase: false }),
-          where: sql`id > 0`,
-        })
-        .on(
-          "products",
-          "id",
-          indexing.paradedbField("title", tokenizer.simple()),
-          indexing.paradedbField(
-            indexing.jsonText("metadata", "color"),
-            tokenizer.literal({ alias: "color" }),
-          ),
+    const statement = indexing.createIndexSql(
+      "products",
+      "products_idx",
+      indexing.indexExpression(
+        "id",
+        indexing.paradedbField("title", tokenizer.simple()),
+        indexing.paradedbField(
+          indexing.jsonText("metadata", "color"),
+          tokenizer.literal({ alias: "color" }),
         ),
+      ),
+      {
+        concurrently: true,
+        searchTokenizer: tokenizer.simple({ lowercase: false }),
+        where: sql`id > 0`,
+      },
     );
     assert.match(statement, /^CREATE INDEX CONCURRENTLY .* WHERE id > 0$/);
     assert.match(statement, /search_tokenizer='simple\(lowercase=false\)'/);
@@ -149,14 +149,13 @@ describe("ParadeDB indexing helpers", () => {
         `INSERT INTO ${table} VALUES(1,'[1,0,0]'),(2,'[0,1,0]')`,
       );
       await client.query(
-        ddl(
-          indexing
-            .paradedbIndex(table + "_idx")
-            .on(
-              table,
-              "id",
-              indexing.vectorField("embedding", "cosine", column),
-            ),
+        indexing.createIndexSql(
+          table,
+          table + "_idx",
+          indexing.indexExpression(
+            "id",
+            indexing.vectorField("embedding", "cosine", column),
+          ),
         ),
       );
       const query = `SELECT id FROM ${table} ORDER BY embedding <=> '[1,0,0]' LIMIT 1`;

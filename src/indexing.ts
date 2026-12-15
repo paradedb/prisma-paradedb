@@ -6,7 +6,6 @@ import {
   quote,
   numeric,
   sql,
-  syntax,
   type SQL,
   type Field,
 } from "./sql.ts";
@@ -115,9 +114,16 @@ export function jsonText(
     : sql`${column} ->> ${key}`;
 }
 
-// Contract indexes take plain columns. Expression indexes use SQL migrations.
-export function paradedbIndex(
+/** The expression for constraints.index() uses physical column names. */
+export function indexExpression(...fields: [IndexField, ...IndexField[]]) {
+  return new SqlExpression(fields.map(render).join(", "));
+}
+
+/** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */
+export function createIndexSql(
+  table: string,
   name: string,
+  expression: SqlExpression,
   options: ParadedbIndexOptions & {
     concurrently?: boolean;
     where?: SqlExpression;
@@ -131,11 +137,5 @@ export function paradedbIndex(
     ? "CREATE INDEX CONCURRENTLY"
     : "CREATE INDEX";
   const where = options.where ? " WHERE " + options.where.text : "";
-  return {
-    on(table: string, ...fields: [IndexField, ...IndexField[]]) {
-      return syntax(
-        `${prefix} ${identifier(name)} ON ${identifier(table)} USING paradedb (${fields.map(render).join(",")})${suffix}${where}`,
-      );
-    },
-  };
+  return `${prefix} ${identifier(name)} ON ${identifier(table)} USING paradedb (${expression.text})${suffix}${where}`;
 }
