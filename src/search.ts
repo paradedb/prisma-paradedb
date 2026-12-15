@@ -204,8 +204,13 @@ export function term(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
   return predicate`${column} === ${renderSearchValue(value)}`;
 }
 
-export function regex(column: Field, pattern: string): SQL<"pg/bool@1"> {
-  return predicate`${column} @@@ pdb.regex(${pattern})`;
+export function regex(
+  column: Field,
+  pattern: string,
+  options: { boost?: number } = {},
+): SQL<"pg/bool@1"> {
+  const query = sql`pdb.regex(${pattern})`;
+  return predicate`${column} @@@ ${options.boost === undefined ? query : boost(query, options.boost)}`;
 }
 
 export type RangeTermRelation = "Intersects" | "Contains" | "Within";

@@ -129,6 +129,25 @@ describe("ParadeDB query language", () => {
     );
   });
 
+  it("boosts the regex query and keeps its pattern bound", async () => {
+    const scored = ids.select("score", (f) => search.score(f.id));
+    const plain = scored
+      .where((f) => search.regex(f.description, "key.*"))
+      .build();
+    const boosted = scored
+      .where((f, fn) => fn.paradeDbRegex(f.description, "key.*", { boost: 2 }))
+      .build();
+    const { sql, params } = db.toSql(boosted);
+    assert.match(sql, /@@@ pdb\.regex\(\$1\)::pdb\.boost\(2\)/);
+    assert.deepStrictEqual(params, ["key.*"]);
+    const rows = await db.query(plain);
+    assert.ok(rows.length > 0 && rows[0].score > 0);
+    assert.deepStrictEqual(
+      await db.query(boosted),
+      rows.map(({ id, score }) => ({ id, score: score * 2 })),
+    );
+  });
+
   it("matches a regex phrase", async () => {
     assert.deepStrictEqual(
       await matches((f) =>
