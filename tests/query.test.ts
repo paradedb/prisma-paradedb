@@ -322,6 +322,37 @@ describe("highlighting and ranking", () => {
     assert.deepStrictEqual(positions, [[6, 13]]);
   });
 
+  it("adds scores from both sides of a join", async () => {
+    await client.query(`
+      CREATE TABLE search_orders (order_id int PRIMARY KEY, product_id int, customer_name text);
+      INSERT INTO search_orders VALUES (1, 3, 'Johnson'), (2, 3, 'Smith'), (3, 1, 'Johnson');
+      CREATE INDEX search_orders_idx ON search_orders USING paradedb (order_id, product_id, customer_name);
+    `);
+    try {
+      const plan = db.sql.public.search_orders
+        .innerJoin(items, (f, fn) => fn.eq(f.product_id, f.id))
+        .select((f) => ({
+          order_id: f.order_id,
+          score: search.score(f.order_id, f.id),
+        }))
+        .where((f, fn) =>
+          fn.or(
+            search.matchAny(f.customer_name, "Johnson"),
+            search.matchAny(f.description, "running shoes"),
+          ),
+        )
+        .orderBy("score", { direction: "desc" })
+        .build();
+      const rows = await db.query(plan);
+      assert.equal(rows.length, 3);
+      assert.equal(rows[0].order_id, 1);
+      assert.ok(rows[1].score > 0 && rows[2].score > 0);
+      assert.ok(Math.abs(rows[0].score - rows[1].score - rows[2].score) < 1e-5);
+    } finally {
+      await client.query("DROP TABLE search_orders");
+    }
+  });
+
   it("explains the projected score", async () => {
     const [row] = await db.query(
       ids

@@ -63,8 +63,13 @@ export function alias(column: Field, alias: string): SQL {
   return sql`((${column})::pdb.alias(${syntax(quote(alias))}))`;
 }
 
-export function score(column: Field): SQL<"pg/float4@1"> {
-  return scoreExpr`pdb.score(${column})`;
+/** Sum the relevance scores when a search spans multiple joined tables. */
+export function score(column: Field, ...others: Field[]): SQL<"pg/float4@1"> {
+  const first = scoreExpr`pdb.score(${column})`;
+  return others.reduce<SQL<"pg/float4@1">>(
+    (sum, key) => scoreExpr`(${sum} + pdb.score(${key}))`,
+    first,
+  );
 }
 
 /** The server can add or rename the other keys of an explanation between releases. */

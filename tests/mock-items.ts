@@ -48,8 +48,16 @@ export const contract = defineContract(
         features: field.column(pgvector({ dimensions: 8 })).column("embedding"),
       },
     });
+    const Order = model("Order", {
+      fields: {
+        order_id: field.column(int4Column).id(),
+        product_id: field.column(int4Column),
+        customer_name: field.column(textColumn),
+      },
+    });
     return {
       models: {
+        Order: Order.sql({ table: "search_orders" }),
         Item: Item.sql(({ cols, constraints }) => ({
           table: "mock_items",
           indexes: [
