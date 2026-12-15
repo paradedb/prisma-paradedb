@@ -9,33 +9,16 @@ import {
   type UniqueIndexNamesOfType,
   uniqueIndexNamesOfType,
 } from "@prisma/orm-family-sql/relational-core/index-reference";
-import { identifier, type Field } from "./sql.ts";
+import { IdentifierRef } from "@prisma/orm-family-sql/relational-core/ast";
+import { ExpressionImpl } from "@prisma/orm-family-sql/relational-core/expression";
+import type { Field } from "./sql.ts";
 import type { ParseOptions } from "./search.ts";
 
 type VectorCodec = "paradedb/vector@1" | "paradedb/pgvector@1";
-// indexExpression renders a comma-separated list of quoted storage names.
-// Only a direct column can be used for the generated parse and score calls.
-type Quoted<K extends string> = K extends `${infer A}"${infer B}`
-  ? `${A}""${Quoted<B>}`
-  : K;
-type WithKey<I, K extends string> = I extends { columns: readonly (infer C)[] }
-  ? K extends C
-    ? I
-    : never
-  : I extends { expression: infer E extends string }
-    ? `, ${E}, ` extends `${string}, "${Quoted<K>}", ${string}`
-      ? I
-      : never
-    : never;
-type SearchNames<
-  M extends CollectionMethodModelType,
-  I = M["table"]["indexes"][number],
-> = M["table"] extends {
-  primaryKey: { columns: readonly [infer K extends string] };
-}
-  ? UniqueIndexNamesOfType<I, "paradedb"> &
-      UniqueIndexNamesOfType<WithKey<I, K>, "paradedb">
-  : never;
+type SearchNames<M extends CollectionMethodModelType> = UniqueIndexNamesOfType<
+  M["table"]["indexes"][number],
+  "paradedb"
+>;
 type Methods<M extends CollectionMethodModelType> = {
   [Name in SearchNames<M>]: {
     parameters: [query: string, options?: ParseOptions];
@@ -81,23 +64,26 @@ function functions({ fns }: CollectionMethodTools) {
   };
 }
 
-function search(fields: string[], column: string): CollectionMethodBody {
-  // The accessor uses model names, while the primary key uses storage names.
-  function key(model: unknown) {
+function search(fields: string[]): CollectionMethodBody {
+  // Resolve the query alias from a mapped column, but pass the whole row to ParadeDB.
+  function row(model: unknown) {
     for (const name of fields) {
-      const field = (model as Accessor)[name];
-      const ref = field.buildAst();
-      if (ref.kind === "column-ref" && ref.column === column) return field;
+      const ref = (model as Accessor)[name].buildAst();
+      if (ref.kind === "column-ref")
+        return new ExpressionImpl(IdentifierRef.of(ref.table), {
+          codecId: "sql/raw@1",
+          nullable: false,
+        });
     }
-    throw new Error(`No model field maps to primary key ${column}`);
+    throw new Error("ParadeDB search requires a mapped column");
   }
   return (collection, query: string, options?: ParseOptions) =>
     collection
       .where((model, tools) =>
-        functions(tools).paradeDbParse(key(model), query, options),
+        functions(tools).paradeDbParse(row(model), query, options),
       )
       .orderBy((model, tools) =>
-        functions(tools).paradeDbScore(key(model)).desc(),
+        functions(tools).paradeDbScore(row(model)).desc(),
       );
 }
 
@@ -125,18 +111,8 @@ export const collectionMethods: CollectionMethodContribution = {
   id: "paradedb/search",
   methodsFor({ fields, table }) {
     const methods: Record<string, CollectionMethodBody> = Object.create(null);
-    const key = table.primaryKey?.columns;
-    if (key?.length === 1) {
-      const names = new Set(uniqueIndexNamesOfType(table.indexes, "paradedb"));
-      const column = key[0];
-      for (const index of table.indexes) {
-        const name = index.prefix ?? index.name;
-        if (!name || !names.has(name)) continue;
-        const indexed =
-          index.columns?.includes(column) ??
-          `, ${index.expression}, `.includes(`, ${identifier(column)}, `);
-        if (indexed) methods[name] = search(Object.keys(fields), column);
-      }
+    for (const name of uniqueIndexNamesOfType(table.indexes, "paradedb")) {
+      methods[name] = search(Object.keys(fields));
     }
     for (const [name, field] of Object.entries(fields)) {
       if (

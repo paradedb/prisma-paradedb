@@ -74,18 +74,17 @@ export const contract = defineContract(
         })),
         Document: model("Document", {
           fields: {
-            id: field.column(int4Column).id(),
-            externalId: field.column(int4Column),
+            title: field.column(textColumn).column("heading"),
             body: field.column(textColumn),
           },
         }).sql(({ cols, constraints }) => ({
           table: "documents",
           indexes: [
             constraints.index({
-              name: "without_key",
+              name: "documents_search",
               type: "paradedb",
               options: indexOptions({ targetSegmentCount: 1 }),
-              expression: indexExpression(cols.externalId, cols.body),
+              expression: indexExpression(cols.title, cols.body),
             }),
           ],
         })),
