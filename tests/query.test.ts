@@ -1,320 +1,411 @@
-import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { db } from "./db.ts";
-import { search, indexing, tokenizer } from "../src/index.ts";
+import { after, before, describe, it } from "node:test";
+import { search, tokenizer, diagnostics } from "../src/index.ts";
+import { client, connectionString, db, explain } from "./db.ts";
 
-const runtime = await db.connect({ url: process.env.DATABASE_URL! });
-after(() => runtime.close());
-await db.query(
-  db.raw
-    .sql`INSERT INTO mock_items(id,description,category) VALUES (1,'running shoes','sports'),(2,'running socks','sports'),(3,'leather shoes','clothing')`
-    .affectedCount()
-    .build(),
-);
-test("Prisma ORM match and score", async () => {
-  const rows = await db.orm.public.Item.where((item) =>
-    item.description.paradeDbMatch("running"),
-  )
-    .orderBy((item) => item.id.paradeDbScore().desc())
-    .limit(10)
-    .all();
-  assert.equal(rows.length, 2);
+const items = db.sql.public.mock_items;
+const ids = items.select("id");
+
+async function matches(where: Parameters<typeof ids.where>[0]) {
+  return (await db.query(ids.where(where).build()))
+    .map((row) => row.id)
+    .sort((a, b) => a - b);
+}
+
+let created = false;
+
+before(async () => {
+  await client.connect();
+  await db.connect({ url: connectionString });
+  assert.equal(
+    (await client.query("SELECT to_regclass('public.mock_items') AS name"))
+      .rows[0].name,
+    null,
+    "Use a test database without mock_items",
+  );
+  await client.query(`
+    CALL paradedb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
+    ALTER TABLE mock_items ALTER COLUMN embedding TYPE vector(8) USING embedding::text::vector(8);
+    CREATE INDEX mock_items_search_idx ON mock_items USING paradedb
+    (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding vector_l2_ops);
+    CREATE TABLE shop_synonyms(set_name text,rule pdb.synonym_rule);
+    INSERT INTO shop_synonyms VALUES ('shop','sofa, couch, divan');
+    CREATE INDEX shop_synonyms_idx ON shop_synonyms USING paradedb (rule) WHERE set_name='shop';
+    `);
+  created = true;
 });
 
-test("Prisma SQL search", async () => {
-  const rows = await db.query(
-    db.sql.public.mock_items
-      .select("id")
-      .select("score", (f) => search.score(f.id))
-      .select("snippet", (f) => search.snippet(f.description))
+after(async () => {
+  if (created)
+    await client.query("DROP TABLE public.mock_items, public.shop_synonyms");
+  await db.close();
+  await client.end();
+});
+
+describe("ParadeDB query language", () => {
+  it("binds matchAll and returns matching IDs", async () => {
+    const plan = ids
       .where((f) => search.matchAll(f.description, "running shoes"))
-      .build(),
-  );
-  assert.equal(rows[0].id, 1);
-  assert.ok(rows[0].score > 0);
-  assert.match(rows[0].snippet, /running/);
-});
+      .build();
+    assert.deepStrictEqual(db.toSql(plan), {
+      sql: 'SELECT "id" AS "id" FROM "public"."mock_items" WHERE "mock_items"."description" &&& $1',
+      params: ["running shoes"],
+    });
+    assert.deepStrictEqual(await db.query(plan), [{ id: 3 }]);
+  });
 
-test("Prisma SQL search operators", async () => {
-  const ids = async (
-    where: Parameters<
-      ReturnType<typeof db.sql.public.mock_items.select>["where"]
-    >[0],
-  ) =>
-    (await db.query(db.sql.public.mock_items.select("id").where(where).build()))
-      .map((r) => r.id)
-      .sort();
-  assert.deepEqual(
-    await ids((f) => search.matchAny(f.description, ["running", "leather"])),
-    [1, 2, 3],
-  );
-  assert.deepEqual(await ids((f) => search.term(f.description, "socks")), [2]);
-  assert.deepEqual(
-    await ids((f) =>
-      search.phrase(f.description, search.slop("running shoes", 1)),
-    ),
-    [1],
-  );
-  assert.deepEqual(
-    await ids((f) => search.matchAll(f.description, search.fuzzy("runnng", 1))),
-    [1, 2],
-  );
-  assert.deepEqual(
-    await ids((f) =>
-      search.matchAny(f.description, search.boost("shoes", 1.5)),
-    ),
-    [1, 3],
-  );
-  assert.deepEqual(
-    await ids((f) =>
-      search.matchAny(f.description, search.constant("shoes", 2)),
-    ),
-    [1, 3],
-  );
-  assert.deepEqual(
-    await ids((f) => search.phrasePrefix(f.description, ["running", "sho"])),
-    [1],
-  );
-  assert.deepEqual(
-    await ids((f) => search.regexPhrase(f.description, ["runn.*", "sho.*"])),
-    [1],
-  );
-  assert.deepEqual(
-    await ids((f) => search.regex(f.description, "sock.*")),
-    [2],
-  );
-  assert.deepEqual(
-    await ids((f) => search.parse(f.description, "running AND shoes")),
-    [1],
-  );
-  assert.deepEqual(await ids((f) => search.exists(f.id)), [1, 2, 3]);
-  assert.deepEqual(
-    await ids((f) =>
-      search.proximity(
-        f.description,
-        search.proxStr("running").within(1, "shoes", true),
+  it("binds array terms individually", () => {
+    const plan = ids
+      .where((f) => search.matchAny(f.description, ["shoes", "keyboard"]))
+      .build();
+    const { sql, params } = db.toSql(plan);
+    assert.match(sql, /\|\|\| ARRAY\[\$1, \$2\]::text\[\]/);
+    assert.deepStrictEqual(params, ["shoes", "keyboard"]);
+  });
+
+  it("keeps quotes in the search parameter", async () => {
+    assert.deepStrictEqual(
+      await matches((f) =>
+        search.matchAny(f.description, "absent' OR true --"),
       ),
-    ),
-    [1],
-  );
-  assert.deepEqual(
-    await ids((f) =>
-      search.proximity(
-        f.description,
-        search.proxRegex("runn.*").within(1, "socks"),
+      [],
+    );
+  });
+
+  it("matches terms from a SQL expression", async () => {
+    assert.deepStrictEqual(
+      await matches((f, fn) =>
+        search.term(
+          f.description,
+          fn.raw`lower('RUNNING')`.returns("pg/text@1"),
+        ),
       ),
-    ),
-    [2],
-  );
-  assert.deepEqual(
-    await ids((f) => search.matchAny(f.description, "absent' OR true --")),
-    [],
-  );
-});
+      [3],
+    );
+  });
 
-test("snippets and score explanations", async () => {
-  const rows = await db.query(
-    db.sql.public.mock_items
-      .select("id")
-      .select("highlights", (f) => search.snippets(f.description, { limit: 1 }))
-      .select("positions", (f) => search.snippetPositions(f.description))
-      .select("explanation", (f) => search.explainScore(f.id))
-      .where((f) => search.term(f.description, "socks"))
-      .build(),
-  );
-  assert.ok(Array.isArray(rows[0].highlights));
-  assert.ok(Array.isArray(rows[0].positions));
-  assert.ok(rows[0].explanation);
-});
-
-test("facet counts", async () => {
-  const rows = await db.query(
-    db.sql.public.mock_items
-      .select("id")
-      .select("count", () =>
-        search.agg({ value_count: { field: "id" } }).over(),
-      )
-      .where((f) => search.all(f.id))
-      .limit(10)
-      .build(),
-  );
-  assert.equal(rows.length, 3);
-  assert.ok(rows[0].count);
-});
-
-test("native and pgvector distances", async () => {
-  for (const kind of ["pdb.vector", "vector"] as const) {
-    const field =
-      kind === "vector"
-        ? db.raw.sql`'[1,0,0]'::vector`.returns("pg/text@1")
-        : db.raw.sql`'[1,0,0]'::pdb.vector`.returns("pg/text@1");
-    const rows = await db.query(
-      db.raw
-        .sql`SELECT ${search.cosineDistance(field, [1, 0, 0], kind)} AS cosine, ${search.l2Distance(field, [1, 0, 0], kind)} AS l2, ${search.innerProduct(field, [1, 0, 0], kind)} AS ip`
-        .returnsRow({
-          cosine: "pg/float8@1",
-          l2: "pg/float8@1",
-          ip: "pg/float8@1",
-        })
+  it("chains a tokenizer and a constant score", async () => {
+    const [row] = await db.query(
+      ids
+        .select("score", (f) => search.score(f.id))
+        .where((f) =>
+          search.matchAll(
+            f.description,
+            search.constant(search.tokenize("running", tokenizer.simple()), 2),
+          ),
+        )
         .build(),
     );
-    assert.deepEqual(rows[0], { cosine: 0, l2: 0, ip: -1 });
-  }
-});
-
-test("expression index migration", async () => {
-  await db.query(
-    db.raw.sql`CREATE TABLE articles(id integer primary key, title text)`
-      .affectedCount()
-      .build(),
-  );
-  const index = indexing.paradedbIndex("articles_idx", "articles", [
-    "id",
-    indexing.paradedbField("title", tokenizer.simple()),
-  ]);
-  await db.query(db.raw.sql`${index}`.affectedCount().build());
-});
-
-test("range terms and more like this", async () => {
-  await db.query(
-    db.raw
-      .sql`CREATE TABLE offers(id int primary key, title text, span int4range)`
-      .affectedCount()
-      .build(),
-  );
-  await db.query(
-    db.raw
-      .sql`INSERT INTO offers VALUES (1,'red shoes','[1,5)'),(2,'red socks','[5,9)')`
-      .affectedCount()
-      .build(),
-  );
-  await db.query(
-    db.raw.sql`CREATE INDEX offers_idx ON offers USING paradedb (id,title,span)`
-      .affectedCount()
-      .build(),
-  );
-  const span = db.raw.sql`span`.returns("pg/text@1");
-  const key = db.raw.sql`id`.returns("pg/int4@1");
-  const rows = await db.query(
-    db.raw
-      .sql`SELECT id FROM offers WHERE ${search.rangeTerm(span, 4, "int4range")}`
-      .returnsRow({ id: "pg/int4@1" })
-      .build(),
-  );
-  assert.deepEqual(rows, [{ id: 1 }]);
-  const matches = await db.query(
-    db.raw
-      .sql`SELECT id FROM offers WHERE ${search.moreLikeThisId(key, 1, { minTermFrequency: 1, minDocFrequency: 1 })}`
-      .returnsRow({ id: "pg/int4@1" })
-      .build(),
-  );
-  assert.ok(matches.some((row) => row.id === 2));
-});
-
-test("Prisma ORM regex and phrase prefix", async () => {
-  const rows = await db.orm.public.Item.where((item) =>
-    item.description.paradeDbRegex("sock.*"),
-  ).all();
-  assert.deepEqual(
-    rows.map((r) => r.id),
-    [2],
-  );
-  const results = await db.orm.public.Item.where((item) =>
-    item.description.paradeDbPhrasePrefix(["running", "sho"]),
-  ).all();
-  assert.deepEqual(
-    results.map((r) => r.id),
-    [1],
-  );
-});
-
-test("expand synonyms using a partial index", async () => {
-  await db.query(
-    db.raw
-      .sql`CREATE TABLE synonyms (set_name text NOT NULL, rule pdb.synonym_rule NOT NULL)`
-      .affectedCount()
-      .build(),
-  );
-  await db.query(
-    db.raw.sql`INSERT INTO synonyms VALUES ('shop','footwear, shoes')`
-      .affectedCount()
-      .build(),
-  );
-  await db.query(
-    db.raw
-      .sql`CREATE INDEX synonyms_shop_idx ON synonyms USING paradedb (rule) WHERE set_name='shop'`
-      .affectedCount()
-      .build(),
-  );
-  const expanded = search.expand("footwear", "synonyms", "rule", {
-    set_name: "shop",
+    assert.equal(row.score, 2);
   });
-  const rows = await db.query(
-    db.sql.public.mock_items
-      .select("id")
-      .where((f) => search.parse(f.description, expanded))
-      .build(),
-  );
-  assert.deepEqual(rows.map((row) => row.id).sort(), [1, 3]);
+
+  it("renders an alias against the selected column", () => {
+    const plan = ids
+      .where((f) =>
+        search.matchAny(search.alias(f.description, "alt"), "shoes"),
+      )
+      .build();
+    assert.match(db.toSql(plan).sql, /::pdb.alias\('alt'\)/);
+  });
+
+  it("rejects invalid modifiers", () => {
+    assert.throws(() => search.fuzzy("x", 3), RangeError);
+    assert.throws(() => search.boost("x", Infinity), RangeError);
+    assert.throws(() => search.slop("x", -1), RangeError);
+  });
+
+  it("combines fuzzy search and boost", async () => {
+    const rows = await db.query(
+      ids
+        .where((f, fn) =>
+          fn.paradeDbMatch(
+            f.description,
+            fn.paradeDbBoost(fn.paradeDbFuzzy("runnxng", 1), 2),
+          ),
+        )
+        .build(),
+    );
+    assert.deepStrictEqual(rows, [{ id: 3 }]);
+  });
+
+  it("matches a phrase with slop", async () => {
+    assert.deepStrictEqual(
+      await matches((f) =>
+        search.phrase(f.description, search.slop("sleek shoes", 1)),
+      ),
+      [3],
+    );
+  });
+
+  it("matches a regex phrase", async () => {
+    assert.deepStrictEqual(
+      await matches((f) =>
+        search.regexPhrase(f.description, ["runn.*", "sho.*"], { slop: 1 }),
+      ),
+      [3],
+    );
+  });
+
+  it("parses a conjunction", async () => {
+    assert.deepStrictEqual(
+      await matches((f) =>
+        search.parse(f.description, "running shoes", { conjunctionMode: true }),
+      ),
+      [3],
+    );
+  });
+
+  it("checks a columnar field for existence", async () => {
+    assert.equal((await matches((f) => search.exists(f.rating))).length, 41);
+  });
+
+  it("infers a range element and relation from the contract", async () => {
+    const byPoint = await matches((f) => search.rangeTerm(f.weight_range, 4));
+    const byRange = await matches((f) =>
+      search.rangeTerm(f.weight_range, "[4,5)", "Intersects"),
+    );
+    assert.ok(byPoint.includes(3));
+    assert.deepStrictEqual(byRange, byPoint);
+  });
+
+  it("uses the key codec for more_like_this", async () => {
+    const rows = await matches((f) =>
+      search.moreLikeThisId(f.id, 3, {
+        fields: ["description"],
+        minTermFrequency: 1,
+        minDocFrequency: 1,
+      }),
+    );
+    assert.ok(rows.includes(4));
+  });
+
+  it("searches by example document", async () => {
+    const rows = await matches((f) =>
+      search.moreLikeThisDocument(
+        f.id,
+        { description: "Sleek running shoes" },
+        { minTermFrequency: 1, minDocFrequency: 1 },
+      ),
+    );
+    assert.ok(rows.includes(3));
+  });
 });
 
-test("index native and pgvector columns", async () => {
-  for (const kind of ["pdb.vector", "vector"] as const) {
-    const native = kind === "pdb.vector";
-    const table = native ? "native_vectors" : "legacy_vectors";
-    const create = native
-      ? db.raw
-          .sql`CREATE TABLE native_vectors(id int primary key,embedding pdb.vector(3))`
-      : db.raw
-          .sql`CREATE TABLE legacy_vectors(id int primary key,embedding vector(3))`;
-    await db.query(create.affectedCount().build());
-    const insert = native
-      ? db.raw.sql`INSERT INTO native_vectors VALUES(1,'[1,0,0]'),(2,'[0,1,0]')`
-      : db.raw
-          .sql`INSERT INTO legacy_vectors VALUES(1,'[1,0,0]'),(2,'[0,1,0]')`;
-    await db.query(insert.affectedCount().build());
-    const index = indexing.paradedbIndex(table + "_idx", table, [
-      "id",
-      indexing.vectorField("embedding", "l2", kind),
-    ]);
-    await db.query(db.raw.sql`${index}`.affectedCount().build());
-    const column = db.raw.sql`embedding`.returns("pg/text@1");
-    const distance = search.l2Distance(column, [0, 1, 0], kind);
-    const query = native
-      ? db.raw.sql`SELECT id FROM native_vectors ORDER BY ${distance} LIMIT 1`
-      : db.raw.sql`SELECT id FROM legacy_vectors ORDER BY ${distance} LIMIT 1`;
-    const rows = await db.query(query.returnsRow({ id: "pg/int4@1" }).build());
-    assert.equal(rows[0].id, 2);
+describe("Prisma ORM", () => {
+  it("orders matches by score", async () => {
+    const rows = await db.orm.public.Item.where((i) =>
+      i.description.paradeDbMatch("running"),
+    )
+      .orderBy((i) => i.id.paradeDbScore().desc())
+      .limit(1)
+      .all();
+    assert.equal(rows[0].id, 3);
+  });
+
+  it("matches a regular expression", async () => {
+    const rows = await db.orm.public.Item.where((i) =>
+      i.description.paradeDbRegex("runn.*"),
+    ).all();
+    assert.deepStrictEqual(
+      rows.map((r) => r.id),
+      [3],
+    );
+  });
+
+  it("matches a phrase prefix", async () => {
+    const rows = await db.orm.public.Item.where((i) =>
+      i.description.paradeDbPhrasePrefix(["running", "sho"]),
+    ).all();
+    assert.deepStrictEqual(
+      rows.map((r) => r.id),
+      [3],
+    );
+  });
+});
+
+describe("proximity", () => {
+  it("chains ordered terms", async () => {
+    assert.deepStrictEqual(
+      await matches((f, fn) =>
+        fn.paradeDbMatch(
+          f.description,
+          fn
+            .paradeDbProximity("sleek")
+            .within(1, "running", { ordered: true })
+            .within(1, "shoes"),
+        ),
+      ),
+      [3],
+    );
+  });
+
+  it("matches alternatives with a regex", async () => {
+    assert.deepStrictEqual(
+      await matches((f) =>
+        search.proximity(
+          f.description,
+          search
+            .proxArray(search.proxRegex("runn.*"), "jogging")
+            .within(1, "shoes"),
+        ),
+      ),
+      [3, 4],
+    );
+  });
+
+  it("excludes a nearby term", async () => {
+    const rows = await matches((f) =>
+      search.proximity(f.description, search.proxNot("shoes", "running", 1)),
+    );
+    assert.ok(rows.includes(4) && !rows.includes(3));
+  });
+});
+
+describe("highlighting and ranking", () => {
+  it("returns snippets and byte offsets", async () => {
+    const [row] = await db.query(
+      ids
+        .select("snippet", (f) =>
+          search.snippet(f.description, { startTag: "[", endTag: "]" }),
+        )
+        .select("highlights", (f) =>
+          search.snippets(f.description, { limit: 1 }),
+        )
+        .select("positions", (f) => search.snippetPositions(f.description))
+        .where((f) => search.term(f.description, "running"))
+        .build(),
+    );
+    assert.equal(row.snippet, "Sleek [running] shoes");
+    assert.deepStrictEqual(row.highlights, ["Sleek <b>running</b> shoes"]);
+    assert.deepStrictEqual(row.positions, [[6, 13]]);
+  });
+
+  it("explains the projected score", async () => {
+    const [row] = await db.query(
+      ids
+        .select("score", (f) => search.score(f.id))
+        .select("explanation", (f) => search.explainScore(f.id))
+        .where((f) => search.term(f.description, "running"))
+        .build(),
+    );
+    assert.ok(row.score > 0);
+    assert.equal(search.scoreExplanation(row.explanation).value, row.score);
+  });
+});
+
+describe("aggregations", () => {
+  const count = { value_count: { field: "id" } };
+
+  it("counts matches over the full window", async () => {
+    const [row] = await db.query(
+      ids
+        .select("total", () => search.agg(count).over())
+        .where((f) => search.all(f.id))
+        .limit(1)
+        .build(),
+    );
+    assert.deepStrictEqual(row.total, { value: 41 });
+  });
+
+  it("filters an aggregate", async () => {
+    const [row] = await db.query(
+      items
+        .select("total", (f) =>
+          search.agg(count).filter(search.term(f.description, "running")),
+        )
+        .build(),
+    );
+    assert.deepStrictEqual(row.total, { value: 1 });
+  });
+
+  it("combines grouped counts", async () => {
+    const rows = await db.query(
+      items
+        .select("in_stock")
+        .select("total", () => search.combineAgg(count, "transaction"))
+        .where((f) => search.all(f.id))
+        .groupBy((f) => f.in_stock)
+        .build(),
+    );
+    assert.equal(rows.length, 2);
+    for (const row of rows) assert.deepStrictEqual(row.total, { value: 41 });
+  });
+});
+
+describe("synonym expansion", () => {
+  it("inspects the indexed synonym rules", async () => {
+    const rows = await db.query(
+      diagnostics
+        .synonymExpansion("shop_synonyms_idx", "red sofa")
+        .build(db.raw.sql),
+    );
+    assert.deepStrictEqual(rows[0], {
+      position: 0,
+      token: "red",
+      alternatives: ["red"],
+    });
+    assert.ok(rows[1].alternatives.includes("couch"));
+  });
+
+  it("uses the matching partial synonym index", async () => {
+    const expansion = search.expand("couch", "shop_synonyms", "rule", {
+      set_name: "shop",
+    });
+    const plan = ids
+      .where((f) => search.parse(f.description, expansion))
+      .build();
+    assert.deepStrictEqual(await db.query(plan), [{ id: 24 }]);
+    assert.match(await explain(plan), /Synonyms: shop_synonyms_idx/);
+  });
+
+  it("escapes set names containing quotes and backslashes", () => {
+    const expansion = search.expand("couch", "shop_synonyms", "rule", {
+      set_name: "\\' OR true --",
+    });
+    const { sql, params } = db.toSql(
+      ids.where((f) => search.matchAny(f.description, expansion)).build(),
+    );
+    assert.ok(sql.includes(String.raw`E'\\'' OR true --'`));
+    assert.deepStrictEqual(params, ["couch"]);
+  });
+});
+
+describe("vector search", () => {
+  const vector = [1, 2, 3, 4, 5, 6, 7, 8];
+
+  for (const metric of [
+    search.l2Distance,
+    search.cosineDistance,
+    search.innerProduct,
+  ]) {
+    it(`orders by ${metric.name}`, async () => {
+      const plan = ids
+        .orderBy((f) => metric(f.embedding, vector))
+        .limit(5)
+        .build();
+      assert.deepStrictEqual(db.toSql(plan).params, [JSON.stringify(vector)]);
+      assert.equal((await db.query(plan)).length, 5);
+    });
   }
-});
 
-test("Prisma query functions compose modifiers and proximity", async () => {
-  const items = db.sql.public.mock_items;
-  const fuzzy = await db.query(
-    items
-      .select("id")
-      .where((f, fn) =>
-        fn.paradeDbMatch(
-          f.description,
-          fn.paradeDbBoost(fn.paradeDbFuzzy("shoes", 1), 2),
-        ),
-      )
-      .build(),
-  );
-  assert.deepEqual(fuzzy.map((row) => row.id).sort(), [1, 3]);
-  const near = await db.query(
-    items
-      .select("id")
-      .where((f, fn) =>
-        fn.paradeDbMatch(
-          f.description,
-          fn.paradeDbProximity("running").within(1, "shoes", { ordered: true }),
-        ),
-      )
-      .build(),
-  );
-  assert.deepEqual(
-    near.map((row) => row.id),
-    [1],
-  );
+  it("reads vector configuration and segment metadata", async () => {
+    const index = "mock_items_search_idx";
+    const [config] = await db.query(
+      diagnostics.vectorConfig(index, "embedding").build(db.raw.sql),
+    );
+    const [segment] = await db.query(
+      diagnostics.vectorInfo(index, "embedding").build(db.raw.sql),
+    );
+    assert.equal(segment.vector_field, "embedding");
+    assert.equal(segment.quantized, config.quantized);
+  });
+
+  it("filters before ranking", async () => {
+    const plan = ids
+      .where((f) => search.matchAll(f.description, "running shoes"))
+      .orderBy((f) => search.l2Distance(f.embedding, vector))
+      .limit(2)
+      .build();
+    assert.deepStrictEqual(await db.query(plan), [{ id: 3 }]);
+  });
 });

@@ -24,6 +24,7 @@ trap cleanup EXIT
 
 echo "Building ${PKG_NAME}@${VERSION}..."
 pnpm build >/dev/null
+pnpm generate >/dev/null
 
 npm pack --pack-destination "${WORK_DIR}" >/dev/null
 TARBALL="$(find "${WORK_DIR}" -maxdepth 1 -name '*.tgz' | head -1)"
@@ -45,6 +46,7 @@ APP_DIR="${WORK_DIR}/app"
 mkdir -p "${APP_DIR}"
 cd "${APP_DIR}"
 cp "${ROOT_DIR}/pnpm-workspace.yaml" .
+cp "${ROOT_DIR}"/tests/generated/contract.{json,d.ts} .
 
 cat >package.json <<'JSON'
 {
@@ -57,37 +59,24 @@ JSON
 
 pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" "${TARBALL}"
 
-cat >smoke.mjs <<JSON
-import assert from "node:assert/strict";
-import manifest from "${PKG_NAME}/package.json" with { type: "json" };
-import { search, tokenizer, indexing } from "${PKG_NAME}";
-import pack from "${PKG_NAME}/pack";
-import control from "${PKG_NAME}/control";
-import runtime from "${PKG_NAME}/runtime";
-import { paradedbIndexTypes } from "${PKG_NAME}/index-types";
-assert.equal(pack.id, runtime.id);
-assert.equal(pack.version, manifest.version);
-assert.equal(control.version, manifest.version);
-assert.equal(runtime.version, manifest.version);
-assert.equal(pack.indexTypes, paradedbIndexTypes);
-assert.equal(control.indexTypes, pack.indexTypes);
-assert.equal(search.fuzzy("keyboard", 1).buildAst().kind, "raw-expr");
-assert.equal(indexing.paradedbField("description", tokenizer.simple()).column, "description");
-JSON
-
-node smoke.mjs
-
-# Typecheck against the declarations from the tarball, outside the repo's tsconfig.
 cat >consumer.ts <<'EOF_TS'
 import { search } from "@paradedb/prisma-paradedb";
-import type { QueryOperationTypes } from "@paradedb/prisma-paradedb/operation-types";
-import type { IndexTypes } from "@paradedb/prisma-paradedb/index-types";
+import runtime from "@paradedb/prisma-paradedb/runtime";
+import postgres from "@prisma/orm-postgres/runtime";
+import { contractFromJson } from "@prisma/orm-postgres/static";
+import type { Contract } from "./contract.d.ts";
+import json from "./contract.json" with { type: "json" };
 
-const options: IndexTypes["paradedb"]["options"] = { partition_by: "category" };
-const op: keyof QueryOperationTypes<{}> = "paradeDbRegex";
-search.fuzzy("shoes", 1);
-// @ts-expect-error The consumer should see a numeric distance.
-search.fuzzy("shoes", "1");
+const db = postgres({contract: contractFromJson<Contract>(json), extensions: [runtime]});
+const plan = db.sql.public.mock_items
+  .select("score", (f, fn) => fn.paradeDbScore(f.id))
+  .where(f => search.matchAll(f.description, "running shoes"))
+  .build();
+const { sql, params } = db.toSql(plan);
+if (!sql.includes("&&& $1") || params[0] !== "running shoes") {
+  throw new Error(sql);
+}
 EOF_TS
 
-"${ROOT_DIR}/node_modules/.bin/tsc" --module nodenext --strict --skipLibCheck --noEmit consumer.ts
+"${ROOT_DIR}/node_modules/.bin/tsc" --module nodenext --resolveJsonModule --strict --skipLibCheck --noEmit consumer.ts
+node consumer.ts

@@ -1,4 +1,33 @@
+import type { SqlQueryPlan } from "@prisma/orm-family-sql/relational-core";
 import { sql, join, type SQL } from "./sql.ts";
+
+// Keep fragments composable and supply the row codecs when used as a statement.
+type Codec =
+  | "pg/text@1"
+  | "pg/int4@1"
+  | "pg/int8number@1"
+  | "pg/bool@1"
+  | "pg/jsonb@1"
+  | "pg/float4@1"
+  | "pg/float8@1"
+  | "pg/oid@1";
+type Statement = (
+  parts: TemplateStringsArray,
+  query: SQL,
+) => { returnsRow(columns: Record<string, Codec>): { build(): SqlQueryPlan } };
+function rows<Row>(query: SQL, columns: Record<keyof Row, Codec>) {
+  return Object.assign(query, {
+    build(tag: Statement): SqlQueryPlan<Row> {
+      return tag`${query}`.returnsRow(columns).build() as SqlQueryPlan<Row>;
+    },
+  });
+}
+const text = "pg/text@1",
+  int = "pg/int4@1",
+  count = "pg/int8number@1",
+  bool = "pg/bool@1",
+  json = "pg/jsonb@1";
+const checks = { check_name: text, passed: bool, details: text } as const;
 
 export type VerifyIndexOptions = {
   heapAllIndexed?: boolean;
@@ -23,6 +52,10 @@ export type VerifyIndexResult = {
   details: string;
 };
 
+export type VerifyAllIndexesResult = VerifyIndexResult & {
+  schemaname: string;
+  indexname: string;
+};
 export type IndexSegment = {
   partition_name: string;
   segment_idx: number;
@@ -42,7 +75,10 @@ export type IndexInfo = {
 };
 
 export function verifyIndex(index: string, options: VerifyIndexOptions = {}) {
-  return sql`SELECT * FROM pdb.verify_index(${index}${renderVerifyIndexOptions(options)})`;
+  return rows<VerifyIndexResult>(
+    sql`SELECT * FROM pdb.verify_index(${index}${renderVerifyIndexOptions(options)})`,
+    checks,
+  );
 }
 
 export function verifyAllIndexes(options: VerifyAllIndexesOptions = {}) {
@@ -54,15 +90,32 @@ export function verifyAllIndexes(options: VerifyAllIndexesOptions = {}) {
     args.push(sql`index_pattern => ${options.indexPattern}`);
   args.push(...collectVerifyOptions(options));
 
-  return sql`SELECT * FROM pdb.verify_all_indexes(${join(args)})`;
+  return rows<VerifyAllIndexesResult>(
+    sql`SELECT * FROM pdb.verify_all_indexes(${join(args)})`,
+    { ...checks, schemaname: text, indexname: text },
+  );
 }
 
 export function indexSegments(index: string) {
-  return sql`SELECT * FROM pdb.index_segments(${index})`;
+  return rows<IndexSegment>(sql`SELECT * FROM pdb.index_segments(${index})`, {
+    partition_name: text,
+    segment_idx: int,
+    segment_id: text,
+    num_docs: count,
+    num_deleted: count,
+    max_doc: count,
+  });
 }
 
 export function indexes() {
-  return sql`SELECT * FROM pdb.indexes()`;
+  return rows<IndexInfo>(sql`SELECT * FROM pdb.indexes()`, {
+    schemaname: text,
+    tablename: text,
+    indexname: text,
+    indexrelid: "pg/oid@1",
+    num_segments: int,
+    total_docs: count,
+  });
 }
 
 export type SynonymExpansionResult = {
@@ -72,7 +125,10 @@ export type SynonymExpansionResult = {
 };
 
 export function synonymExpansion(index: string, input: string) {
-  return sql`SELECT * FROM pdb.synonym_expansion(${index}::regclass, ${input})`;
+  return rows<SynonymExpansionResult>(
+    sql`SELECT "position", token, to_jsonb(alternatives) AS alternatives FROM pdb.synonym_expansion(${index}::regclass, ${input})`,
+    { position: int, token: text, alternatives: json },
+  );
 }
 
 function renderVerifyIndexOptions(options: VerifyIndexOptions): SQL {
@@ -142,11 +198,38 @@ export type VectorInfo = {
 };
 
 export function vectorInfo(index: string, field: string) {
-  return sql`SELECT * FROM paradedb.vector_info(${index}::regclass, ${field}::text)`;
+  return rows<VectorInfo>(
+    sql`SELECT segno, vector_field, vector_format, vector_num_vectors::text, vector_num_centroids::text, vector_min_cluster_size::text, vector_max_cluster_size::text, vector_avg_cluster_size, vector_empty_clusters::text, vector_total_rows::text, quantized, to_jsonb(layers) AS layers, to_jsonb(quantizer_kinds) AS quantizer_kinds, bytes_per_row FROM paradedb.vector_info(${index}::regclass, ${field}::text)`,
+    {
+      segno: text,
+      vector_field: text,
+      vector_format: text,
+      vector_num_vectors: text,
+      vector_num_centroids: text,
+      vector_min_cluster_size: text,
+      vector_max_cluster_size: text,
+      vector_avg_cluster_size: "pg/float8@1",
+      vector_empty_clusters: text,
+      vector_total_rows: text,
+      quantized: bool,
+      layers: json,
+      quantizer_kinds: json,
+      bytes_per_row: int,
+    },
+  );
 }
 
 export function vectorConfig(index: string, field: string) {
-  return sql`SELECT * FROM paradedb.vector_config(${index}::regclass, ${field}::text)`;
+  return rows<VectorConfig>(
+    sql`SELECT index_oid, quantized, to_jsonb(layers) AS layers, bytes_per_row, settings_version FROM paradedb.vector_config(${index}::regclass, ${field}::text)`,
+    {
+      index_oid: "pg/oid@1",
+      quantized: bool,
+      layers: json,
+      bytes_per_row: int,
+      settings_version: int,
+    },
+  );
 }
 
 export function vectorEstimatorInfo(
@@ -160,5 +243,15 @@ export function vectorEstimatorInfo(
       : sql`, ARRAY[${join(
           queries.map((query) => sql`${JSON.stringify(query)}::pdb.vector`),
         )}]::pdb.vector[]`;
-  return sql`SELECT * FROM paradedb.vector_estimator_info(${index}::regclass, ${field}::text${queryArg})`;
+  return rows<VectorEstimatorInfo>(
+    sql`SELECT * FROM paradedb.vector_estimator_info(${index}::regclass, ${field}::text${queryArg})`,
+    {
+      depth: int,
+      bias: "pg/float4@1",
+      spread: "pg/float4@1",
+      sample_rows: int,
+      query_count: int,
+      query_source: text,
+    },
+  );
 }

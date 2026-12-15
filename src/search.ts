@@ -1,6 +1,10 @@
+import { SqlExpression } from "@prisma/orm-family-sql/contract/sql-expression";
+import { ExpressionImpl } from "@prisma/orm-family-sql/relational-core/expression";
 import {
   type Field,
-  SQL,
+  type SQL,
+  raw,
+  columnType,
   sql,
   predicate,
   json,
@@ -67,6 +71,17 @@ export type ScoreExplanation = {
   [key: string]: unknown;
 };
 
+export function scoreExplanation(value: unknown): ScoreExplanation {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("value" in value) ||
+    typeof value.value !== "number"
+  )
+    throw new TypeError("Expected a score explanation");
+  return { ...value, value: value.value };
+}
+
 /** Explain the BM25 score of the row. Pass the same column as to `score`. */
 export function explainScore(column: Field): SQL<"pg/jsonb@1"> {
   return json`pdb.explain_score(${column})`;
@@ -95,7 +110,10 @@ export function snippet(
 }
 
 export function snippets(column: Field, options?: SnippetsOptions) {
-  return json`to_jsonb(pdb.snippets(${column}${renderSnippetOptions(options)}))`;
+  return raw`pdb.snippets(${column}${renderSnippetOptions(options)})`.returns({
+    codecId: "pg/text@1",
+    many: { elementNullable: false },
+  });
 }
 
 function renderSnippetOptions(options: SnippetsOptions = {}): SQL {
@@ -135,18 +153,28 @@ export function matchAny(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
   return predicate`${column} ||| ${renderSearchValue(value)}`;
 }
 
+// Inline the set predicate so PostgreSQL can select a partial synonym index.
+export type ExpandOptions =
+  Record<string, string | number | boolean | readonly string[]> | SqlExpression;
 export function expand(
   text: string | Field,
   table: string,
   rule: string,
-  where: Record<string, string | number | boolean> = {},
+  where: ExpandOptions = {},
 ) {
-  const filters = Object.entries(where).map(
-    ([key, value]) =>
-      identifier(key) +
-      " = " +
-      (typeof value === "number" ? numeric(value) : quote(String(value))),
-  );
+  const filters =
+    where instanceof SqlExpression
+      ? [where.text]
+      : Object.entries(where).map(([key, value]) => {
+          const column = identifier(key);
+          if (Array.isArray(value)) {
+            if (!value.length) return "FALSE";
+            return column + " IN (" + value.map(quote).join(", ") + ")";
+          }
+          const literal =
+            typeof value === "number" ? numeric(value) : quote(String(value));
+          return column + " = " + literal;
+        });
   const clause = filters.length ? " WHERE " + filters.join(" AND ") : "";
   return sql`(SELECT pdb.expand(${text}, ${syntax(identifier(rule))}) FROM ${syntax(identifier(table) + clause)})`;
 }
@@ -193,7 +221,7 @@ export function regex(column: Field, pattern: string): SQL<"pg/bool@1"> {
 }
 
 export type RangeTermRelation = "Intersects" | "Contains" | "Within";
-const rangeTypes = {
+const rangeTypes: Record<string, string> = {
   int4range: "int4",
   int8range: "int8",
   numrange: "numeric",
@@ -204,10 +232,10 @@ const rangeTypes = {
 export function rangeTerm(
   column: Field,
   value: string | number | bigint | Date,
-  type: keyof typeof rangeTypes,
   relation?: RangeTermRelation,
 ) {
-  if (!Object.hasOwn(rangeTypes, type))
+  const type = columnType(column);
+  if (!type || !Object.hasOwn(rangeTypes, type))
     throw new Error("Unsupported range type");
   const input = value instanceof Date ? value.toISOString() : value;
   return relation === undefined
@@ -219,9 +247,12 @@ export interface ProximityWithinOptions {
   readonly ordered?: boolean;
 }
 
-export class ProximityExpr extends SQL<"pg/text@1"> {
+export class ProximityExpr extends ExpressionImpl<{
+  codecId: "pg/text@1";
+  nullable: false;
+}> {
   constructor(expr: SQL) {
-    super(expr.parts, "pg/text@1");
+    super(expr.buildAst(), { codecId: "pg/text@1", nullable: false });
   }
   within(
     distance: number,
@@ -264,7 +295,7 @@ export function proxNot(
   postDistance: number | null = null,
 ): ProximityExpr {
   return new ProximityExpr(
-    sql`pdb.prox_not(${include}, ${exclude}, ${preDistance}::int4, ${postDistance}::int4)`,
+    sql`pdb.prox_not(${include}, ${exclude}, ${preDistance ?? syntax("NULL")}::int4, ${postDistance ?? syntax("NULL")}::int4)`,
   );
 }
 
@@ -353,6 +384,7 @@ export function moreLikeThisId(
     "pg/int4@1": "int4",
     "pg/int8@1": "int8",
     "pg/text@1": "text",
+    "sql/varchar@1": "varchar",
     "pg/uuid@1": "uuid",
     "pg/int2@1": "int2",
   };
@@ -386,7 +418,10 @@ function collectMoreLikeThisOptions(options: MoreLikeThisOptions): SQL[] {
   return args;
 }
 
-export class Agg extends SQL<"pg/jsonb@1"> {
+export class Agg extends ExpressionImpl<{
+  codecId: "pg/jsonb@1";
+  nullable: false;
+}> {
   private windowExpr: SQL<"pg/jsonb@1">;
   private windowBaseExpr: SQL;
 
@@ -395,7 +430,7 @@ export class Agg extends SQL<"pg/jsonb@1"> {
     windowExpr: SQL<"pg/jsonb@1">,
     windowBaseExpr: SQL = expr,
   ) {
-    super(expr.parts, "pg/jsonb@1");
+    super(expr.buildAst(), { codecId: "pg/jsonb@1", nullable: false });
     this.windowExpr = windowExpr;
     this.windowBaseExpr = windowBaseExpr;
   }
@@ -461,8 +496,11 @@ function renderStringArray(values: string[]): SQL {
 }
 
 function vector(
+  field: Field,
   value: readonly number[] | Field,
-  kind: "pdb.vector" | "vector",
+  kind: "pdb.vector" | "vector" = columnType(field)?.startsWith("vector(")
+    ? "vector"
+    : "pdb.vector",
 ) {
   if ("buildAst" in value) return value;
   if (!value.length || !value.every(Number.isFinite))
@@ -473,23 +511,23 @@ function vector(
 export function cosineDistance(
   field: Field,
   value: readonly number[] | Field,
-  kind: "pdb.vector" | "vector" = "pdb.vector",
+  kind?: "pdb.vector" | "vector",
 ) {
-  return distance`${field} <=> ${vector(value, kind)}`;
+  return distance`${field} <=> ${vector(field, value, kind)}`;
 }
 
 export function l2Distance(
   field: Field,
   value: readonly number[] | Field,
-  kind: "pdb.vector" | "vector" = "pdb.vector",
+  kind?: "pdb.vector" | "vector",
 ) {
-  return distance`${field} <-> ${vector(value, kind)}`;
+  return distance`${field} <-> ${vector(field, value, kind)}`;
 }
 
 export function innerProduct(
   field: Field,
   value: readonly number[] | Field,
-  kind: "pdb.vector" | "vector" = "pdb.vector",
+  kind?: "pdb.vector" | "vector",
 ) {
-  return distance`${field} <#> ${vector(value, kind)}`;
+  return distance`${field} <#> ${vector(field, value, kind)}`;
 }
