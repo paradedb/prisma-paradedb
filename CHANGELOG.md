@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+### Added
+
+- Resolve physical index names from Prisma contracts with `indexing.indexName`.
+- Boost regex queries with `search.regex` and `fn.paradeDbRegex`.
+- Support UUID, bigint, and text keys for scoring, score explanations, more-like-this, and match-all queries.
+- Include router metadata in vector diagnostics.
+
+### Fixed
+
+- Verify Prisma migrations that use native `pdb.vector` columns alongside pgvector.
+- Preserve the fuzzy transposition option when the prefix argument is omitted.
+- Avoid stack overflows on large search term arrays.
+- Reject duplicate aggregate filters.
+
 ## [0.1.1] - 2026-12-15
 
 ### Changed
