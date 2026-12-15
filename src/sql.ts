@@ -35,7 +35,6 @@ export const sql = tag("pg/text@1");
 export const predicate = tag("pg/bool@1");
 export const json = tag("pg/jsonb@1");
 export const scoreExpr = tag("pg/float4@1");
-export const distance = tag("pg/float8@1");
 
 // Only for validated syntax, never unescaped user input.
 export function syntax(text: string) {

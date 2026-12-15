@@ -25,7 +25,7 @@ before(async () => {
   );
   await client.query(`
     CALL paradedb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
-    ALTER TABLE mock_items ADD COLUMN pg_embedding vector(3) NOT NULL DEFAULT '[1,0,0]';
+    ALTER TABLE mock_items ADD COLUMN pg_embedding vector(3);
     CREATE INDEX mock_items_search_idx ON mock_items USING paradedb
     (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding pdb.vector_l2_ops);
     CREATE TABLE shop_synonyms(set_name text,rule pdb.synonym_rule);
@@ -514,15 +514,41 @@ describe("vector search", () => {
     });
   }
 
+  it("checks column types and preserves distance nullability", async () => {
+    const plan = ids
+      .select((f) => {
+        // @ts-expect-error Numeric columns are not vectors.
+        search.cosineDistance(f.rating, vector);
+        // @ts-expect-error Both vector operands must be vectors.
+        search.l2Distance(f.embedding, f.rating);
+        // @ts-expect-error Numeric columns are not text.
+        search.matchAny(f.rating, "running");
+        return {
+          required: search.cosineDistance(f.embedding, vector),
+          optional: search.l2Distance(f.pg_embedding, [1, 0, 0]),
+          both: search.innerProduct(f.pg_embedding, f.pg_embedding),
+        };
+      })
+      .where((f, fn) => fn.eq(f.id, 2))
+      .build();
+    const [row] = await db.query(plan);
+    const required: number = row.required;
+    assert.ok(Number.isFinite(required));
+    // @ts-expect-error Nullable embeddings can produce null distances.
+    const optional: number = row.optional;
+    assert.equal(optional, null);
+    assert.equal(row.both, null);
+  });
+
   it("reads and writes pgvector alongside native vectors", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
     await item.update({ pg_embedding: [0, 1, 0] });
     const [row] = await item.all();
     assert.deepStrictEqual(row.pg_embedding, [0, 1, 0]);
+    const embedding = row.pg_embedding;
+    assert.ok(embedding);
     const plan = ids
-      .select("distance", (f) =>
-        search.l2Distance(f.pg_embedding, row.pg_embedding),
-      )
+      .select("distance", (f) => search.l2Distance(f.pg_embedding, embedding))
       .where((f, fn) => fn.eq(f.id, 1))
       .build();
     assert.match(db.toSql(plan).sql, /::vector\b/);
