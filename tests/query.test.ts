@@ -110,6 +110,32 @@ describe("ParadeDB query language", () => {
     assert.throws(() => search.slop("x", -1), RangeError);
   });
 
+  it("keeps transposition cost in the third fuzzy argument", () => {
+    const term = search.fuzzy("abcd", 1, undefined, true);
+    const query = db.toSql(
+      ids.where((f) => search.matchAll(f.description, term)).build(),
+    );
+    assert.ok(query.sql.includes("::pdb.fuzzy(1, f, t)"));
+  });
+
+  it("binds large term arrays without nesting the query", () => {
+    const terms = Array<string>(5000).fill("shoe");
+    const plan = ids.where((f) => search.term(f.description, terms)).build();
+    assert.deepStrictEqual(db.toSql(plan).params, terms);
+  });
+
+  it("rejects repeated aggregate filters", () => {
+    assert.throws(
+      () =>
+        ids
+          .select("total", (f) =>
+            search.agg({}).filter(search.all(f.id)).filter(search.all(f.id)),
+          )
+          .build(),
+      /single aggregate filter/,
+    );
+  });
+
   it("combines fuzzy search and boost", async () => {
     const rows = await matches((f, fn) =>
       fn.paradeDbMatch(

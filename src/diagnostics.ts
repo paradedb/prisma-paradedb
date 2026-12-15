@@ -172,6 +172,8 @@ export type VectorInfo = {
   vector_avg_cluster_size: number | null;
   vector_empty_clusters: string | null;
   vector_total_rows: string | null;
+  vector_router: string | null;
+  vector_router_levels: number[] | null;
   quantized: boolean;
   layers: number[] | null;
   quantizer_kinds: string[] | null;
@@ -183,7 +185,8 @@ export function vectorInfo(index: string, field: string) {
     sql`SELECT segno, vector_field, vector_format, vector_num_vectors::text,
         vector_num_centroids::text, vector_min_cluster_size::text,
         vector_max_cluster_size::text, vector_avg_cluster_size,
-        vector_empty_clusters::text, vector_total_rows::text, quantized,
+        vector_empty_clusters::text, vector_total_rows::text,
+        vector_router, to_jsonb(vector_router_levels) AS vector_router_levels, quantized,
         to_jsonb(layers) AS layers, to_jsonb(quantizer_kinds) AS quantizer_kinds,
         bytes_per_row
       FROM paradedb.vector_info(${index}::regclass, ${field}::text)`,
@@ -198,6 +201,8 @@ export function vectorInfo(index: string, field: string) {
       vector_avg_cluster_size: "pg/float8@1",
       vector_empty_clusters: text,
       vector_total_rows: text,
+      vector_router: text,
+      vector_router_levels: json,
       quantized: bool,
       layers: json,
       quantizer_kinds: json,

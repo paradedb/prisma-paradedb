@@ -55,18 +55,32 @@ describe("ParadeDB index diagnostics helpers", () => {
     );
   });
 
-  it("binds vector estimator samples", () => {
-    const plan = diagnostics
-      .vectorEstimatorInfo(index, "embedding", [
-        [1, 2],
-        [3, 4],
-      ])
-      .build(db.raw.sql);
-    assert.deepStrictEqual(db.toSql(plan).params, [
-      index,
-      "embedding",
-      "[1,2]",
-      "[3,4]",
-    ]);
+  it("estimates a quantized vector index using provided samples", async () => {
+    await client.query(`
+      CREATE TABLE estimator_items (id integer PRIMARY KEY, embedding pdb.vector(64));
+      INSERT INTO estimator_items
+      SELECT i, (SELECT json_agg(sin(i * n))::text FROM generate_series(1,64) AS n)::pdb.vector
+      FROM generate_series(1,1500) AS i;
+      CREATE INDEX estimator_idx ON estimator_items USING paradedb (id, embedding pdb.vector_l2_ops)
+      WITH (quantization='[1]');
+    `);
+    try {
+      const [info] = await db.query(
+        diagnostics.vectorInfo("estimator_idx", "embedding").build(db.raw.sql),
+      );
+      assert.ok(info.vector_router);
+      assert.ok(info.vector_router_levels?.length);
+      const samples = [Array<number>(64).fill(1)];
+      const [row] = await db.query(
+        diagnostics
+          .vectorEstimatorInfo("estimator_idx", "embedding", samples)
+          .build(db.raw.sql),
+      );
+      assert.equal(row.query_source, "provided");
+      assert.equal(row.query_count, samples.length);
+      assert.ok(row.sample_rows > 0);
+    } finally {
+      await client.query("DROP TABLE estimator_items");
+    }
   });
 });
