@@ -71,60 +71,32 @@ export function whitespace(options?: TokenizerOptions) {
   return { name: "whitespace", args: [], options };
 }
 
-function renderArg(value: TokenizerArg): string {
-  if (typeof value === "boolean") {
-    return value ? "true" : "false";
-  }
-
-  if (typeof value === "number") {
-    return String(value);
-  }
-
-  return quote(value);
-}
-
-function renderOptionValue(value: TokenizerArg): string {
-  if (typeof value === "boolean") {
-    return value ? "true" : "false";
-  }
-
-  return String(value);
-}
-
-export function renderTokenizer({
-  name,
-  args = [],
-  options,
-}: Tokenizer): string {
+function render(
+  { name, args = [], options }: Tokenizer,
+  format: "sql" | "search",
+): string {
   if (!/^[a-z_][a-z_0-9]*$/.test(name))
     throw new Error("Invalid tokenizer name");
-  const renderedArgs = args.map(renderArg);
-  for (const [key, value] of Object.entries(options ?? {})) {
-    renderedArgs.push(quote(`${key}=${renderOptionValue(value)}`));
-  }
 
-  if (renderedArgs.length === 0) {
-    return `pdb.${name}`;
-  }
+  const prefix = format === "sql" ? "pdb." : "";
+  const values = [
+    ...args,
+    ...Object.entries(options ?? {}).map(([key, value]) => `${key}=${value}`),
+  ];
+  if (!values.length) return prefix + name;
 
-  return `pdb.${name}(${renderedArgs.join(",")})`;
+  const rendered = values.map((value) =>
+    format === "sql" && typeof value === "string"
+      ? quote(value)
+      : String(value),
+  );
+  return `${prefix}${name}(${rendered.join(",")})`;
 }
 
-export function renderSearchTokenizer({
-  name,
-  args = [],
-  options,
-}: Tokenizer): string {
-  if (!/^[a-z_][a-z_0-9]*$/.test(name))
-    throw new Error("Invalid tokenizer name");
-  const renderedArgs = args.map(renderOptionValue);
-  for (const [key, value] of Object.entries(options ?? {})) {
-    renderedArgs.push(`${key}=${renderOptionValue(value)}`);
-  }
+export function renderTokenizer(tokenizer: Tokenizer): string {
+  return render(tokenizer, "sql");
+}
 
-  if (renderedArgs.length === 0) {
-    return name;
-  }
-
-  return `${name}(${renderedArgs.join(",")})`;
+export function renderSearchTokenizer(tokenizer: Tokenizer): string {
+  return render(tokenizer, "search");
 }
