@@ -1,3 +1,4 @@
+import { sqlDataType } from "@prisma/orm-family-sql/contract/data-type";
 import type { AnyPostgresCodecDescriptor } from "@prisma/orm-target-postgres/target/codec-descriptor";
 import { postgresCodecDescriptorRegistry } from "@prisma/orm-target-postgres/target/codecs";
 import { type } from "arktype";
@@ -6,6 +7,19 @@ import type { ScoreExplanation } from "./search.ts";
 const positions = type(["number.integer", "number.integer"]).array();
 const explanation = type({ value: "number" });
 const vector = type("number[] > 0");
+
+// Prisma strips the schema of extension types during catalog inspection.
+// Keep the schema in DDL so public.vector cannot shadow pdb.vector.
+const dimensions = type({ dimensions: "number.integer > 0" });
+export const nativeVector = sqlDataType("paradedb/vector", {
+  read: (value) => vector.assert(value),
+  params: dimensions,
+  paramKeys: { dimensions: "required" },
+  texts: [
+    { text: "pdb.vector({dimensions})", written: true },
+    { text: "vector({dimensions})", catalog: true },
+  ],
+});
 
 function decodeVector(value: unknown): number[] {
   return vector.assert(typeof value === "string" ? JSON.parse(value) : value);
@@ -35,20 +49,21 @@ function descriptor<Id extends keyof Values>(
 ): AnyPostgresCodecDescriptor {
   const base = postgresCodecDescriptorRegistry.descriptorFor(baseId);
   if (!base) throw new Error("Missing PostgreSQL codec " + baseId);
+  const native = id === "paradedb/vector@1";
   return {
     codecId: id,
     descriptorKind: "postgres-codec",
-    dataType: base.dataType,
+    dataType: native ? nativeVector.id : base.dataType,
     traits: [],
     jsonType: base.jsonType,
     isParameterized: base.isParameterized,
-    paramsSchema: base.paramsSchema,
+    paramsSchema: native ? dimensions : base.paramsSchema,
     projectJson: (expr, ref) => base.projectJson(expr, ref),
     factory: (params) => (ctx) => {
       const codec = base.factory(params)(ctx);
       return {
         id,
-        dataType: codec.dataType,
+        dataType: native ? nativeVector : codec.dataType,
         fromDataTypeValue: (value) => decode(codec.fromDataTypeValue(value)),
         toDataTypeValue: (value) => codec.toDataTypeValue(decode(value)),
         async fromWire(value, context) {

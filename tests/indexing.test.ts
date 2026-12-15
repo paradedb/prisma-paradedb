@@ -21,7 +21,7 @@ describe("ParadeDB indexing helpers", () => {
     assert.equal(idx.where, "id > 0");
     assert.match(
       idx.expression,
-      /"description".*::pdb.simple.*"in_stock".*"embedding" vector_l2_ops/,
+      /"description".*::pdb.simple.*"in_stock".*"embedding" pdb\.vector_l2_ops/,
     );
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
   });

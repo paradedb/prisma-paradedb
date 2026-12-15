@@ -25,9 +25,9 @@ before(async () => {
   );
   await client.query(`
     CALL paradedb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
-    ALTER TABLE mock_items ALTER COLUMN embedding TYPE vector(8) USING embedding::text::vector(8);
+    ALTER TABLE mock_items ADD COLUMN pg_embedding vector(3) NOT NULL DEFAULT '[1,0,0]';
     CREATE INDEX mock_items_search_idx ON mock_items USING paradedb
-    (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding vector_l2_ops);
+    (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding pdb.vector_l2_ops);
     CREATE TABLE shop_synonyms(set_name text,rule pdb.synonym_rule);
     INSERT INTO shop_synonyms VALUES ('shop','sofa, couch, divan');
     CREATE INDEX shop_synonyms_idx ON shop_synonyms USING paradedb (rule) WHERE set_name='shop';
@@ -513,6 +513,21 @@ describe("vector search", () => {
       assert.equal((await db.query(plan)).length, 5);
     });
   }
+
+  it("reads and writes pgvector alongside native vectors", async () => {
+    const item = db.orm.public.Item.where({ id: 1 });
+    await item.update({ pg_embedding: [0, 1, 0] });
+    const [row] = await item.all();
+    assert.deepStrictEqual(row.pg_embedding, [0, 1, 0]);
+    const plan = ids
+      .select("distance", (f) =>
+        search.l2Distance(f.pg_embedding, row.pg_embedding),
+      )
+      .where((f, fn) => fn.eq(f.id, 1))
+      .build();
+    assert.match(db.toSql(plan).sql, /::vector\b/);
+    assert.equal((await db.query(plan))[0].distance, 0);
+  });
 
   it("uses a vector read through the ORM in a distance query", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
