@@ -16,6 +16,7 @@ import {
   quote,
   numeric,
   join,
+  namedArgs,
 } from "./sql.ts";
 import { type Tokenizer, renderTokenizer } from "./tokenizer.ts";
 
@@ -72,17 +73,6 @@ export type ScoreExplanation = {
   [key: string]: unknown;
 };
 
-export function scoreExplanation(value: unknown): ScoreExplanation {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("value" in value) ||
-    typeof value.value !== "number"
-  )
-    throw new TypeError("Expected a score explanation");
-  return { ...value, value: value.value };
-}
-
 /** Explain the BM25 score of the row. Pass the same column as to `score`. */
 export function explainScore(column: Field) {
   return raw`pdb.explain_score(${column})`.returns("paradedb/score@1");
@@ -118,20 +108,14 @@ export function snippets(column: Field, options?: SnippetsOptions) {
 }
 
 function renderSnippetOptions(options: SnippetsOptions = {}): SQL {
-  const args: SQL[] = [];
-
-  if (options.startTag !== undefined)
-    args.push(sql`start_tag => ${options.startTag}`);
-  if (options.endTag !== undefined)
-    args.push(sql`end_tag => ${options.endTag}`);
-  if (options.maxNumChars !== undefined)
-    args.push(sql`max_num_chars => ${options.maxNumChars}`);
-  if (options.limit !== undefined) args.push(sql`"limit" => ${options.limit}`);
-  if (options.offset !== undefined)
-    args.push(sql`"offset" => ${options.offset}`);
-  if (options.sortBy !== undefined)
-    args.push(sql`sort_by => ${options.sortBy}`);
-
+  const args = namedArgs({
+    start_tag: options.startTag,
+    end_tag: options.endTag,
+    max_num_chars: options.maxNumChars,
+    limit: options.limit,
+    offset: options.offset,
+    sort_by: options.sortBy,
+  });
   return args.length ? sql`, ${join(args)}` : sql``;
 }
 
@@ -142,21 +126,6 @@ export function snippetPositions(
   return raw`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`.returns(
     "paradedb/positions@1",
   );
-}
-
-/** Decode the JSON result of snippetPositions into byte offset pairs. */
-export function snippetOffsets(value: unknown): [number, number][] {
-  if (
-    !Array.isArray(value) ||
-    !value.every(
-      (pair) =>
-        Array.isArray(pair) &&
-        pair.length === 2 &&
-        pair.every(Number.isSafeInteger),
-    )
-  )
-    throw new TypeError("Expected snippet offset pairs");
-  return value;
 }
 
 export function match(column: Field, value: string | Field) {
@@ -221,12 +190,13 @@ export function regexPhrase(
   phrases: string[],
   options: RegexPhraseOptions = {},
 ): SQL<"pg/bool@1"> {
-  const args = [renderStringArray(phrases)];
-
-  if (options.slop !== undefined) args.push(sql`slop => ${options.slop}`);
-  if (options.maxExpansions !== undefined)
-    args.push(sql`max_expansions => ${options.maxExpansions}`);
-
+  const args = [
+    renderStringArray(phrases),
+    ...namedArgs({
+      slop: options.slop,
+      max_expansions: options.maxExpansions,
+    }),
+  ];
   return predicate`${column} @@@ pdb.regex_phrase(${join(args)})`;
 }
 
@@ -351,17 +321,6 @@ export type ParseOptions = {
 
 export function parse(
   column: Field,
-  query: string,
-  options?: ParseOptions,
-): SQL<"pg/bool@1">;
-export function parse(column: Field, query: Field): SQL<"pg/bool@1">;
-export function parse(
-  column: Field,
-  query: string | Field,
-  options?: ParseOptions,
-): SQL<"pg/bool@1">;
-export function parse(
-  column: Field,
   query: string | Field,
   options: ParseOptions = {},
 ): SQL<"pg/bool@1"> {
@@ -372,13 +331,13 @@ export function parse(
     return predicate`${column} @@@ ${query}`;
   }
 
-  const args = [sql`${query}`];
-
-  if (options.lenient !== undefined)
-    args.push(sql`lenient => ${options.lenient}`);
-  if (options.conjunctionMode !== undefined)
-    args.push(sql`conjunction_mode => ${options.conjunctionMode}`);
-
+  const args = [
+    query,
+    ...namedArgs({
+      lenient: options.lenient,
+      conjunction_mode: options.conjunctionMode,
+    }),
+  ];
   return predicate`${column} @@@ pdb.parse(${join(args)})`;
 }
 
@@ -401,66 +360,65 @@ export function moreLikeThisDocument(
   document: Record<string, unknown>,
   options: MoreLikeThisDocumentOptions = {},
 ): SQL<"pg/bool@1"> {
-  const args = collectMoreLikeThisOptions(options);
-  return args.length
-    ? predicate`${column} @@@ pdb.more_like_this(document => ${JSON.stringify(document)}, ${join(args)})`
-    : predicate`${column} @@@ pdb.more_like_this(document => ${JSON.stringify(document)})`;
+  return moreLikeThis(
+    column,
+    sql`document => ${JSON.stringify(document)}`,
+    options,
+  );
 }
+
+const keyTypes: Record<string, string> = {
+  "pg/int4@1": "int4",
+  "pg/int8@1": "int8",
+  "pg/int8number@1": "int8",
+  "pg/varchar@1": "varchar",
+  "sql/text@1": "text",
+  "sql/char@1": "bpchar",
+  "pg/char@1": "bpchar",
+  "pg/text@1": "text",
+  "sql/varchar@1": "varchar",
+  "pg/uuid@1": "uuid",
+  "pg/int2@1": "int2",
+};
 
 export function moreLikeThisId(
   column: Field,
   id: number | string | bigint,
   options: MoreLikeThisOptions = {},
 ): SQL<"pg/bool@1"> {
-  const types: Record<string, string> = {
-    "pg/int4@1": "int4",
-    "pg/int8@1": "int8",
-    "pg/int8number@1": "int8",
-    "pg/varchar@1": "varchar",
-    "sql/text@1": "text",
-    "sql/char@1": "bpchar",
-    "pg/char@1": "bpchar",
-    "pg/text@1": "text",
-    "sql/varchar@1": "varchar",
-    "pg/uuid@1": "uuid",
-    "pg/int2@1": "int2",
-  };
-  const type = types[column.returnType.codecId];
+  const type = keyTypes[column.returnType.codecId];
   if (typeof type !== "string") throw new Error("Unsupported key type");
-  const sqlType = syntax(type);
-  const args = collectMoreLikeThisOptions(options);
-  return args.length
-    ? predicate`${column} @@@ pdb.more_like_this(key_value => ${id}::${sqlType}, ${join(args)})`
-    : predicate`${column} @@@ pdb.more_like_this(key_value => ${id}::${sqlType})`;
+  return moreLikeThis(
+    column,
+    sql`key_value => ${id}::${syntax(type)}`,
+    options,
+  );
 }
 
-function collectMoreLikeThisOptions(options: MoreLikeThisOptions): SQL[] {
-  const args: SQL[] = [];
-  if (options?.fields !== undefined)
-    args.push(sql`fields => ${renderStringArray(options.fields)}`);
-  if (options?.minTermFrequency !== undefined)
-    args.push(sql`min_term_frequency => ${options.minTermFrequency}`);
-  if (options?.minDocFrequency !== undefined)
-    args.push(sql`min_doc_frequency => ${options.minDocFrequency}`);
-  if (options?.maxDocFrequency !== undefined)
-    args.push(sql`max_doc_frequency => ${options.maxDocFrequency}`);
-  if (options?.maxQueryTerms !== undefined)
-    args.push(sql`max_query_terms => ${options.maxQueryTerms}`);
-  if (options?.minWordLength !== undefined)
-    args.push(sql`min_word_length => ${options.minWordLength}`);
-  if (options?.maxWordLength !== undefined)
-    args.push(sql`max_word_length => ${options.maxWordLength}`);
-  if (options?.stopwords !== undefined)
-    args.push(sql`stopwords => ${renderStringArray(options.stopwords)}`);
-  return args;
+function moreLikeThis(
+  column: Field,
+  source: SQL,
+  options: MoreLikeThisOptions,
+) {
+  const args = namedArgs({
+    fields: options.fields && renderStringArray(options.fields),
+    min_term_frequency: options.minTermFrequency,
+    min_doc_frequency: options.minDocFrequency,
+    max_doc_frequency: options.maxDocFrequency,
+    max_query_terms: options.maxQueryTerms,
+    min_word_length: options.minWordLength,
+    max_word_length: options.maxWordLength,
+    stopwords: options.stopwords && renderStringArray(options.stopwords),
+  });
+  return predicate`${column} @@@ pdb.more_like_this(${join([source, ...args])})`;
 }
 
 export class Agg extends ExpressionImpl<{
   codecId: "pg/jsonb@1";
   nullable: false;
 }> {
-  private windowExpr: SQL<"pg/jsonb@1">;
-  private windowBaseExpr: SQL;
+  private readonly windowExpr: SQL<"pg/jsonb@1">;
+  private readonly windowBaseExpr: SQL;
 
   constructor(
     expr: SQL,
@@ -488,40 +446,36 @@ export class Agg extends ExpressionImpl<{
 
 export type AggregateVisibility = "transaction" | "raw" | "threshold";
 
-/** Combine a facet across GROUP BY groups.
- * Emits pdb.combine_agg(pdb.agg(...)) OVER ().
- */
+// Window aggregates require literal arguments so ParadeDB can plan them.
+function windowAggregate(
+  payload: string,
+  visibility?: boolean | AggregateVisibility,
+) {
+  const spec = syntax(quote(payload));
+  if (visibility === undefined) return json`pdb.agg(${spec})`;
+  const mode =
+    typeof visibility === "boolean" ? String(visibility) : quote(visibility);
+  return json`pdb.agg(${spec}, ${syntax(mode)})`;
+}
+
 export function combineAgg(
   spec: Record<string, unknown>,
   visibility?: boolean | AggregateVisibility,
 ): SQL<"pg/jsonb@1"> {
-  return json`pdb.combine_agg(${aggregateExpression(spec, visibility, true)}) OVER ()`;
+  return json`pdb.combine_agg(${windowAggregate(JSON.stringify(spec), visibility)}) OVER ()`;
 }
 
 export function agg(
-  agg: Record<string, unknown>,
+  spec: Record<string, unknown>,
   visibility?: boolean | AggregateVisibility,
 ): Agg {
-  const expr = aggregateExpression(agg, visibility, false);
-  const windowBaseExpr = aggregateExpression(agg, visibility, true);
-  return new Agg(expr, json`${windowBaseExpr} OVER ()`, windowBaseExpr);
-}
-
-function aggregateExpression(
-  spec: Record<string, unknown>,
-  visibility: boolean | AggregateVisibility | undefined,
-  inline: boolean,
-): SQL {
-  if (!inline) {
-    const payload = JSON.stringify(spec);
-    return visibility === undefined
+  const payload = JSON.stringify(spec);
+  const expr =
+    visibility === undefined
       ? json`pdb.agg(${payload})`
       : json`pdb.agg(${payload}, ${visibility})`;
-  }
-  const payload = JSON.stringify(spec);
-  return visibility === undefined
-    ? json`pdb.agg(${syntax(quote(payload))})`
-    : json`pdb.agg(${syntax(quote(payload))}, ${syntax(typeof visibility === "string" ? quote(visibility) : visibility === true ? "true" : "false")})`;
+  const window = windowAggregate(payload, visibility);
+  return new Agg(expr, json`${window} OVER ()`, window);
 }
 
 function renderSearchValue(value: SearchValue): SQL {
@@ -532,18 +486,6 @@ function renderStringArray(values: string[]): SQL {
   return sql`ARRAY[${join(values)}]::text[]`;
 }
 
-/** Prisma raw columns are read as text. Validate before exposing the vector. */
-export function vectorValues(value: unknown): number[] {
-  const values = typeof value === "string" ? JSON.parse(value) : value;
-  if (
-    !Array.isArray(values) ||
-    !values.length ||
-    !values.every(Number.isFinite)
-  )
-    throw new TypeError("Expected a non-empty vector of finite numbers");
-  return values;
-}
-
 function vector(
   field: Field,
   value: readonly number[] | Field,
@@ -552,7 +494,9 @@ function vector(
     : "pdb.vector",
 ) {
   if ("buildAst" in value) return value;
-  return sql`${JSON.stringify(vectorValues(value))}::${syntax(kind === "vector" ? "vector" : "pdb.vector")}`;
+  if (!value.length || !value.every(Number.isFinite))
+    throw new TypeError("Expected a non-empty vector of finite numbers");
+  return sql`${JSON.stringify(value)}::${syntax(kind === "vector" ? "vector" : "pdb.vector")}`;
 }
 
 export function cosineDistance(

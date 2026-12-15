@@ -1,27 +1,27 @@
 import type { SqlQueryPlan } from "@prisma/orm-family-sql/relational-core";
-import { sql, join, type SQL } from "./sql.ts";
+import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
+import { sql, join, namedArgs, type SQL } from "./sql.ts";
 
 // Keep fragments composable and supply the row codecs when used as a statement.
-type Codec =
-  | "pg/text@1"
-  | "pg/int4@1"
-  | "pg/int8number@1"
-  | "pg/bool@1"
-  | "pg/jsonb@1"
-  | "pg/float4@1"
-  | "pg/float8@1"
-  | "pg/oid@1";
+type Codec = keyof CodecTypes;
 type Statement = (
   parts: TemplateStringsArray,
   query: SQL,
 ) => { returnsRow(columns: Record<string, Codec>): { build(): SqlQueryPlan } };
-function rows<Row>(query: SQL, columns: Record<keyof Row, Codec>) {
+
+type Diagnostic<Row> = SQL & { build(tag: Statement): SqlQueryPlan<Row> };
+
+function rows<Row>(
+  query: SQL,
+  columns: Record<keyof Row, Codec>,
+): Diagnostic<Row> {
   return Object.assign(query, {
     build(tag: Statement): SqlQueryPlan<Row> {
       return tag`${query}`.returnsRow(columns).build() as SqlQueryPlan<Row>;
     },
   });
 }
+
 const text = "pg/text@1",
   int = "pg/int4@1",
   count = "pg/int8number@1",
@@ -56,6 +56,7 @@ export type VerifyAllIndexesResult = VerifyIndexResult & {
   schemaname: string;
   indexname: string;
 };
+
 export type IndexSegment = {
   partition_name: string;
   segment_idx: number;
@@ -75,21 +76,24 @@ export type IndexInfo = {
 };
 
 export function verifyIndex(index: string, options: VerifyIndexOptions = {}) {
+  const args = namedArgs({
+    ...verifyOptions(options),
+    verbose: options.verbose,
+    segment_ids:
+      options.segmentIds && sql`ARRAY[${join(options.segmentIds)}]::integer[]`,
+  });
   return rows<VerifyIndexResult>(
-    sql`SELECT * FROM pdb.verify_index(${index}${renderVerifyIndexOptions(options)})`,
+    sql`SELECT * FROM pdb.verify_index(${join([index, ...args])})`,
     checks,
   );
 }
 
 export function verifyAllIndexes(options: VerifyAllIndexesOptions = {}) {
-  const args: SQL[] = [];
-
-  if (options.schemaPattern !== undefined)
-    args.push(sql`schema_pattern => ${options.schemaPattern}`);
-  if (options.indexPattern !== undefined)
-    args.push(sql`index_pattern => ${options.indexPattern}`);
-  args.push(...collectVerifyOptions(options));
-
+  const args = namedArgs({
+    schema_pattern: options.schemaPattern,
+    index_pattern: options.indexPattern,
+    ...verifyOptions(options),
+  });
   return rows<VerifyAllIndexesResult>(
     sql`SELECT * FROM pdb.verify_all_indexes(${join(args)})`,
     { ...checks, schemaname: text, indexname: text },
@@ -131,36 +135,13 @@ export function synonymExpansion(index: string, input: string) {
   );
 }
 
-function renderVerifyIndexOptions(options: VerifyIndexOptions): SQL {
-  const args = collectVerifyOptions(options);
-
-  if (options.verbose !== undefined)
-    args.push(sql`verbose => ${options.verbose}`);
-  if (options.segmentIds !== undefined)
-    args.push(sql`segment_ids => ${renderIntegerArray(options.segmentIds)}`);
-
-  return args.length ? sql`, ${join(args)}` : sql``;
-}
-
-function collectVerifyOptions(
-  options: VerifyIndexOptions | VerifyAllIndexesOptions,
-): SQL[] {
-  const args: SQL[] = [];
-
-  if (options.heapAllIndexed !== undefined)
-    args.push(sql`heapallindexed => ${options.heapAllIndexed}`);
-  if (options.sampleRate !== undefined)
-    args.push(sql`sample_rate => ${options.sampleRate}`);
-  if (options.reportProgress !== undefined)
-    args.push(sql`report_progress => ${options.reportProgress}`);
-  if (options.onErrorStop !== undefined)
-    args.push(sql`on_error_stop => ${options.onErrorStop}`);
-
-  return args;
-}
-
-function renderIntegerArray(values: number[]): SQL {
-  return sql`ARRAY[${join(values)}]::integer[]`;
+function verifyOptions(options: VerifyIndexOptions) {
+  return {
+    heapallindexed: options.heapAllIndexed,
+    sample_rate: options.sampleRate,
+    report_progress: options.reportProgress,
+    on_error_stop: options.onErrorStop,
+  };
 }
 
 export type VectorConfig = {
@@ -199,7 +180,13 @@ export type VectorInfo = {
 
 export function vectorInfo(index: string, field: string) {
   return rows<VectorInfo>(
-    sql`SELECT segno, vector_field, vector_format, vector_num_vectors::text, vector_num_centroids::text, vector_min_cluster_size::text, vector_max_cluster_size::text, vector_avg_cluster_size, vector_empty_clusters::text, vector_total_rows::text, quantized, to_jsonb(layers) AS layers, to_jsonb(quantizer_kinds) AS quantizer_kinds, bytes_per_row FROM paradedb.vector_info(${index}::regclass, ${field}::text)`,
+    sql`SELECT segno, vector_field, vector_format, vector_num_vectors::text,
+        vector_num_centroids::text, vector_min_cluster_size::text,
+        vector_max_cluster_size::text, vector_avg_cluster_size,
+        vector_empty_clusters::text, vector_total_rows::text, quantized,
+        to_jsonb(layers) AS layers, to_jsonb(quantizer_kinds) AS quantizer_kinds,
+        bytes_per_row
+      FROM paradedb.vector_info(${index}::regclass, ${field}::text)`,
     {
       segno: text,
       vector_field: text,
