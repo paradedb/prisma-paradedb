@@ -1,4 +1,4 @@
-import { codecs, type CodecTypes } from "./codecs.ts";
+import { codecs, nativeVector, type CodecTypes } from "./codecs.ts";
 import manifest from "../package.json" with { type: "json" };
 import { paradedbIndexTypes } from "./index-types.ts";
 import type { QueryOperationTypesForCodecs } from "./operation-types.ts";
@@ -13,6 +13,7 @@ const metadata = {
   targetId: "postgres",
   version: manifest.version,
   indexTypes: paradedbIndexTypes,
+  dataTypes: [nativeVector],
   types: {
     codecTypes: {
       import: {

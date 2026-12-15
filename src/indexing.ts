@@ -24,7 +24,7 @@ type VectorKind = "pdb.vector" | "vector";
 type VectorOptions = { dimensions: number };
 type VectorColumn = {
   codecId: "paradedb/vector@1" | "paradedb/pgvector@1";
-  typeParams: { sql: string };
+  typeParams: { sql: string; dimensions?: number };
 };
 
 function vectorColumn(
@@ -35,11 +35,13 @@ function vectorColumn(
     throw new RangeError("Vector dimensions must be a positive integer");
   return {
     codecId: kind === "vector" ? "paradedb/pgvector@1" : "paradedb/vector@1",
-    typeParams: { sql: `${kind}(${dimensions})` },
+    typeParams: {
+      sql: `${kind}(${dimensions})`,
+      ...(kind === "pdb.vector" ? { dimensions } : {}),
+    },
   };
 }
 
-// Prisma 8 RC drops the schema qualifier during verification. Create native columns in SQL.
 export function vector(config: VectorOptions): VectorColumn {
   return vectorColumn("pdb.vector", config);
 }
