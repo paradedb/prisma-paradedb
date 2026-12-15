@@ -85,15 +85,33 @@ export function indexOptions(
 }
 
 type IndexField = string | SqlExpression;
-function render(field: IndexField) {
-  return typeof field === "string" ? identifier(field) : field.text;
-}
-
 type ContractField = ColumnRef | MappedField;
 type MappedField = {
   field: ColumnRef;
   render: (column: DeferredIndexColumn) => SqlExpression;
 };
+
+function isIndexField(field: IndexField | ContractField): field is IndexField {
+  return typeof field === "string" || field instanceof SqlExpression;
+}
+
+// Prisma resolves column names and codecs when it lowers the contract.
+// Standalone SQL already uses physical names, so render those immediately.
+function indexField(
+  field: IndexField | ContractField,
+  format: (sql: string, codecId?: string) => string,
+): SqlExpression | MappedField {
+  const render = (value: string, codecId?: string) =>
+    new SqlExpression(format(value, codecId));
+  if (typeof field === "string") return render(identifier(field));
+  if (field instanceof SqlExpression) return render(field.text);
+  if ("field" in field)
+    return {
+      field: field.field,
+      render: (col) => render(field.render(col).text, col.codecId),
+    };
+  return { field, render: (col) => render(identifier(col.name), col.codecId) };
+}
 
 export function paradedbField(
   column: ContractField,
@@ -106,61 +124,37 @@ export function paradedbField(
 export function paradedbField(
   column: IndexField | ContractField,
   tokenizer: Tokenizer,
-): SqlExpression | MappedField {
-  if (typeof column !== "string" && !(column instanceof SqlExpression)) {
-    if ("field" in column)
-      return {
-        field: column.field,
-        render: (col) => paradedbField(column.render(col), tokenizer),
-      };
-    return {
-      field: column,
-      render: (col) => paradedbField(col.name, tokenizer),
-    };
-  }
-  return new SqlExpression(
-    `((${render(column)})::${renderTokenizer(tokenizer)})`,
-  );
+) {
+  const type = renderTokenizer(tokenizer);
+  return indexField(column, (field) => `((${field})::${type})`);
 }
 
 export type VectorMetric = "l2" | "cosine" | "ip";
+type VectorType = VectorKind | VectorColumn;
 export function vectorField(
   column: ColumnRef,
   metric?: VectorMetric,
-  type?: VectorKind | VectorColumn,
+  type?: VectorType,
 ): MappedField;
 export function vectorField(
   column: string,
   metric?: VectorMetric,
-  type?: VectorKind | VectorColumn,
+  type?: VectorType,
 ): SqlExpression;
 export function vectorField(
   column: string | ColumnRef,
   metric: VectorMetric = "l2",
-  type?: VectorKind | VectorColumn,
+  type?: VectorType,
 ) {
-  if (typeof column !== "string")
-    return {
-      field: column,
-      render: (col: DeferredIndexColumn) =>
-        vectorField(
-          col.name,
-          metric,
-          type ??
-            (col.codecId === "paradedb/pgvector@1" ? "vector" : "pdb.vector"),
-        ),
-    };
-  const kind =
-    typeof type === "string"
-      ? type
-      : type?.codecId === "paradedb/pgvector@1"
-        ? "vector"
-        : "pdb.vector";
   if (!["l2", "cosine", "ip"].includes(metric))
     throw new Error("Invalid vector metric");
-  return new SqlExpression(
-    `${identifier(column)} ${kind === "vector" ? "" : "pdb."}vector_${metric}_ops`,
-  );
+  return indexField(column, (field, codecId) => {
+    const pgvector =
+      typeof type === "string"
+        ? type === "vector"
+        : (type?.codecId ?? codecId) === "paradedb/pgvector@1";
+    return `${field} ${pgvector ? "" : "pdb."}vector_${metric}_ops`;
+  });
 }
 
 export function jsonText(column: ColumnRef, key: string): MappedField;
@@ -170,14 +164,12 @@ export function jsonText(
   column: Field | string | ColumnRef,
   key: string,
 ): SQL | SqlExpression | MappedField {
-  if (typeof column !== "string" && "fieldName" in column)
-    return { field: column, render: (col) => jsonText(col.name, key) };
-  return typeof column === "string"
-    ? new SqlExpression(`${identifier(column)} ->> ${quote(key)}`)
-    : sql`${column} ->> ${key}`;
+  if (typeof column !== "string" && "buildAst" in column)
+    return sql`${column} ->> ${key}`;
+  return indexField(column, (field) => `${field} ->> ${quote(key)}`);
 }
 
-/** Resolve contract fields after Prisma applies column mappings and naming conventions. */
+/** Resolve mapped column names when Prisma builds the contract. */
 export function indexExpression(
   ...fields: [IndexField, ...IndexField[]]
 ): SqlExpression;
@@ -185,13 +177,15 @@ export function indexExpression(
   ...fields: [ContractField, ...ContractField[]]
 ): DeferredIndexExpression;
 export function indexExpression(
-  ...fields: IndexField[] | ContractField[]
+  ...fields: (IndexField | ContractField)[]
 ): SqlExpression | DeferredIndexExpression {
-  if (fields.every((f) => typeof f === "string" || f instanceof SqlExpression))
-    return new SqlExpression(fields.map(render).join(", "));
-  if (
-    !fields.every((f) => typeof f !== "string" && !(f instanceof SqlExpression))
-  )
+  if (fields.every(isIndexField))
+    return new SqlExpression(
+      fields
+        .map((f) => (typeof f === "string" ? identifier(f) : f.text))
+        .join(", "),
+    );
+  if (!fields.every((f): f is ContractField => !isIndexField(f)))
     throw new TypeError("Cannot mix column references and SQL names");
   return {
     fields: fields.map((f) => ("field" in f ? f.field : f)),

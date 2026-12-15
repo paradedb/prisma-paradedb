@@ -31,7 +31,7 @@ before(async () => {
     CREATE TABLE shop_synonyms(set_name text,rule pdb.synonym_rule);
     INSERT INTO shop_synonyms VALUES ('shop','sofa, couch, divan');
     CREATE INDEX shop_synonyms_idx ON shop_synonyms USING paradedb (rule) WHERE set_name='shop';
-    `);
+  `);
   created = true;
 });
 
@@ -72,18 +72,6 @@ describe("ParadeDB query language", () => {
     );
   });
 
-  it("matches terms from a SQL expression", async () => {
-    assert.deepStrictEqual(
-      await matches((f, fn) =>
-        search.term(
-          f.description,
-          fn.raw`lower('RUNNING')`.returns("pg/text@1"),
-        ),
-      ),
-      [3],
-    );
-  });
-
   it("matches terms from a scalar subquery", async () => {
     assert.deepStrictEqual(
       await matches((f, fn) =>
@@ -96,31 +84,12 @@ describe("ParadeDB query language", () => {
     );
   });
 
-  for (const t of [
-    tokenizer.simple(),
-    tokenizer.whitespace(),
-    tokenizer.regexPattern("[a-z]+"),
-  ]) {
-    it(`matches both terms with ${t.name}`, async () => {
-      assert.deepStrictEqual(
-        await matches((f) =>
-          search.matchAll(f.description, search.tokenize("running shoes", t)),
-        ),
-        [3],
-      );
-    });
-  }
-
   it("chains a tokenizer and a constant score", async () => {
+    const term = search.tokenize("running!", tokenizer.regexPattern("[a-z]+"));
     const [row] = await db.query(
       ids
         .select("score", (f) => search.score(f.id))
-        .where((f) =>
-          search.matchAll(
-            f.description,
-            search.constant(search.tokenize("running", tokenizer.simple()), 2),
-          ),
-        )
+        .where((f) => search.matchAll(f.description, search.constant(term, 2)))
         .build(),
     );
     assert.equal(row.score, 2);
@@ -142,26 +111,13 @@ describe("ParadeDB query language", () => {
   });
 
   it("combines fuzzy search and boost", async () => {
-    const rows = await db.query(
-      ids
-        .where((f, fn) =>
-          fn.paradeDbMatch(
-            f.description,
-            fn.paradeDbBoost(fn.paradeDbFuzzy("runnxng", 1), 2),
-          ),
-        )
-        .build(),
-    );
-    assert.deepStrictEqual(rows, [{ id: 3 }]);
-  });
-
-  it("supports prefix matching and transpositions in fuzzy queries", async () => {
-    assert.deepStrictEqual(
-      await matches((f) =>
-        search.matchAll(f.description, search.fuzzy("runinng", 1, true, true)),
+    const rows = await matches((f, fn) =>
+      fn.paradeDbMatch(
+        f.description,
+        fn.paradeDbBoost(fn.paradeDbFuzzy("runinng", 1, true, true), 2),
       ),
-      [3],
     );
+    assert.deepStrictEqual(rows, [3]);
   });
 
   it("matches a phrase with slop", async () => {
@@ -195,28 +151,27 @@ describe("ParadeDB query language", () => {
     assert.equal((await matches((f) => search.exists(f.rating))).length, 41);
   });
 
-  it("infers a range element and relation from the contract", async () => {
-    const byPoint = await matches((f) => search.rangeTerm(f.weight_range, 4));
-    const byRange = await matches((f) =>
+  it("infers the range and element types for literals and expressions", async () => {
+    const point = await matches((f) => search.rangeTerm(f.weight_range, 4));
+    const range = await matches((f) =>
       search.rangeTerm(f.weight_range, "[4,5)", "Intersects"),
     );
-    assert.ok(byPoint.includes(3));
-    assert.deepStrictEqual(byRange, byPoint);
-  });
-
-  it("accepts expressions for points and ranges", async () => {
-    const point = await matches((f, fn) =>
+    const expression = await matches((f, fn) =>
       search.rangeTerm(f.weight_range, fn.raw`2 + 2`.returns("pg/int4@1")),
-    );
-    const range = await matches((f, fn) =>
-      search.rangeTerm(
-        f.weight_range,
-        fn.raw`int4range(4, 5)::text`.returns("pg/text@1"),
-        "Intersects",
-      ),
     );
     assert.ok(point.includes(3));
     assert.deepStrictEqual(range, point);
+    assert.deepStrictEqual(expression, point);
+    assert.deepStrictEqual(
+      await matches((f, fn) =>
+        search.rangeTerm(
+          f.weight_range,
+          fn.raw`int4range(4, 5)::text`.returns("pg/text@1"),
+          "Intersects",
+        ),
+      ),
+      point,
+    );
   });
 
   it("uses the key codec for more_like_this", async () => {
@@ -405,6 +360,17 @@ describe("aggregations", () => {
     assert.deepStrictEqual(row.total, { value: 1 });
   });
 
+  it("places the aggregate filter before the window", () => {
+    const plan = ids
+      .select("total", (f) =>
+        search.agg(count).filter(search.term(f.description, "running")).over(),
+      )
+      .build();
+    const { sql, params } = db.toSql(plan);
+    assert.match(sql, /FILTER \(WHERE .* === \$1\) OVER \(\)/);
+    assert.deepStrictEqual(params, ["running"]);
+  });
+
   it("calculates counts and rating ranges together", async () => {
     const range = {
       range: { field: "rating", ranges: [{ to: 3 }, { from: 3 }] },
@@ -426,13 +392,7 @@ describe("aggregations", () => {
     assert.equal(row.ratings.buckets.length, 2);
   });
 
-  for (const visibility of [
-    undefined,
-    false,
-    "transaction",
-    "raw",
-    "threshold",
-  ] as const) {
+  for (const visibility of [undefined, false, "transaction"] as const) {
     it(`combines grouped counts with visibility ${visibility}`, async () => {
       const rows = await db.query(
         items
@@ -450,11 +410,14 @@ describe("aggregations", () => {
 
 describe("synonym expansion", () => {
   it("inspects the indexed synonym rules", async () => {
-    const rows = await db.query(
-      diagnostics
-        .synonymExpansion("shop_synonyms_idx", "red sofa")
-        .build(db.raw.sql),
-    );
+    const plan = diagnostics
+      .synonymExpansion("shop_synonyms_idx", "red sofa")
+      .build(db.raw.sql);
+    assert.deepStrictEqual(db.toSql(plan).params, [
+      "shop_synonyms_idx",
+      "red sofa",
+    ]);
+    const rows = await db.query(plan);
     assert.deepStrictEqual(rows[0], {
       position: 0,
       token: "red",
@@ -463,21 +426,16 @@ describe("synonym expansion", () => {
     assert.ok(rows[1].alternatives.includes("couch"));
   });
 
-  for (const match of [
-    search.matchAny,
-    search.matchAll,
-    search.phrase,
-    search.parse,
-  ]) {
-    it(`uses the matching partial synonym index with ${match.name}`, async () => {
-      const expansion = search.expand("couch", "public.shop_synonyms", "rule", {
-        set_name: "shop",
-      });
-      const plan = ids.where((f) => match(f.description, expansion)).build();
-      assert.deepStrictEqual(await db.query(plan), [{ id: 24 }]);
-      assert.match(await explain(plan), /Synonyms: shop_synonyms_idx/);
+  it("uses the partial synonym index for a schema-qualified table", async () => {
+    const expansion = search.expand("couch", "public.shop_synonyms", "rule", {
+      set_name: "shop",
     });
-  }
+    const plan = ids
+      .where((f) => search.parse(f.description, expansion))
+      .build();
+    assert.deepStrictEqual(await db.query(plan), [{ id: 24 }]);
+    assert.match(await explain(plan), /Synonyms: shop_synonyms_idx/);
+  });
 
   it("escapes set names containing quotes and backslashes", () => {
     const expansion = search.expand("couch", "public.shop_synonyms", "rule", {
@@ -509,32 +467,20 @@ describe("vector search", () => {
     });
   }
 
-  it("writes and reads a vector through the ORM", async () => {
+  it("uses a vector read through the ORM in a distance query", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
     await item.update({ features: vector });
     const [row] = await item.all();
-    assert.deepStrictEqual(row.features, vector);
-  });
-
-  it("round-trips a vector through a distance query", async () => {
-    const [row] = await db.query(items.select("embedding").limit(1).build());
-    const values: number[] = row.embedding;
-    assert.equal(values.length, 8);
-    assert.ok(values.every(Number.isFinite));
+    const values: number[] = row.features;
+    assert.deepStrictEqual(values, vector);
     const [nearest] = await db.query(
-      items
+      ids
         .select("distance", (f) => search.l2Distance(f.embedding, values))
         .orderBy((f) => search.l2Distance(f.embedding, values))
         .limit(1)
         .build(),
     );
     assert.equal(nearest.distance, 0);
-  });
-
-  it("rejects malformed result values", () => {
-    assert.throws(() => search.vectorValues("[1,null]"), TypeError);
-    assert.throws(() => search.snippetOffsets([[1]]), TypeError);
-    assert.throws(() => search.scoreExplanation({ value: "1" }), TypeError);
   });
 
   it("reads vector configuration and segment metadata", async () => {

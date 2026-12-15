@@ -1,4 +1,5 @@
 import { quote } from "./sql.ts";
+
 type TokenizerArg = string | number | boolean;
 type TokenizerOptions = Record<string, TokenizerArg>;
 
@@ -73,30 +74,22 @@ export function whitespace(options?: TokenizerOptions) {
 
 function render(
   { name, args = [], options }: Tokenizer,
-  format: "sql" | "search",
-): string {
+  formatString: (value: string) => string,
+) {
   if (!/^[a-z_][a-z_0-9]*$/.test(name))
     throw new Error("Invalid tokenizer name");
-
-  const prefix = format === "sql" ? "pdb." : "";
-  const values = [
-    ...args,
-    ...Object.entries(options ?? {}).map(([key, value]) => `${key}=${value}`),
-  ];
-  if (!values.length) return prefix + name;
-
-  const rendered = values.map((value) =>
-    format === "sql" && typeof value === "string"
-      ? quote(value)
-      : String(value),
+  const values = args.map((arg) =>
+    typeof arg === "string" ? formatString(arg) : String(arg),
   );
-  return `${prefix}${name}(${rendered.join(",")})`;
+  for (const [key, value] of Object.entries(options ?? {}))
+    values.push(formatString(`${key}=${value}`));
+  return values.length ? `${name}(${values.join(",")})` : name;
 }
 
 export function renderTokenizer(tokenizer: Tokenizer): string {
-  return render(tokenizer, "sql");
+  return "pdb." + render(tokenizer, quote);
 }
 
 export function renderSearchTokenizer(tokenizer: Tokenizer): string {
-  return render(tokenizer, "search");
+  return render(tokenizer, String);
 }

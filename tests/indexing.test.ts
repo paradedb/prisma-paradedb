@@ -129,51 +129,38 @@ describe("ParadeDB indexing helpers", () => {
     await client.query(statement);
   });
 
-  it("serializes vector build options", () => {
-    assert.deepStrictEqual(
-      indexing.indexOptions({
-        trainingSampleRatio: 0.01,
-        targetLeafSize: 32,
-        partitionBy: ["id", "tenant"],
-        targetSegmentCount: 8,
-        quantization: [1, 2],
-        layerSizes: "0",
-        backgroundLayerSizes: "100MB",
-        mutableSegmentRows: 0,
-      }),
-      {
-        training_sample_ratio: 0.01,
-        target_leaf_size: 32,
-        partition_by: "id,tenant",
-        target_segment_count: 8,
-        quantization: "[1,2]",
-        layer_sizes: "0",
-        background_layer_sizes: "100MB",
-        mutable_segment_rows: 0,
-      },
-    );
-  });
-
   it("creates a vector index with build options", async () => {
+    const fields = indexing.indexExpression(
+      "id",
+      indexing.vectorField("embedding"),
+    );
+    const ddl = indexing.createIndexSql("vectors", "vectors_idx", fields, {
+      trainingSampleRatio: 0.01,
+      targetLeafSize: 32,
+      partitionBy: ["id"],
+      targetSegmentCount: 8,
+      quantization: 0,
+      layerSizes: "0",
+      backgroundLayerSizes: "100MB, 1GB",
+      mutableSegmentRows: 0,
+    });
+    assert.match(ddl, /quantization='0'.*mutable_segment_rows=0/);
     await client.query(
       "CREATE TEMP TABLE vectors(id int primary key, embedding pdb.vector(8))",
     );
-    await client.query(
-      indexing.createIndexSql(
-        "vectors",
-        "vectors_idx",
-        indexing.indexExpression("id", indexing.vectorField("embedding")),
-        {
-          trainingSampleRatio: 0.01,
-          targetLeafSize: 32,
-          partitionBy: ["id"],
-          targetSegmentCount: 8,
-          quantization: 0,
-          layerSizes: "0",
-          backgroundLayerSizes: "100MB, 1GB",
-          mutableSegmentRows: 0,
-        },
-      ),
+    await client.query(ddl);
+  });
+
+  it("serializes list options in Prisma contracts", () => {
+    assert.deepStrictEqual(
+      indexing.indexOptions({
+        partitionBy: ["id", "tenant"],
+        quantization: [1, 2],
+      }),
+      {
+        partition_by: "id,tenant",
+        quantization: "[1,2]",
+      },
     );
   });
 
@@ -182,7 +169,7 @@ describe("ParadeDB indexing helpers", () => {
       const column = makeColumn({ dimensions: 3 });
       const table = makeColumn.name + "_products";
       await client.query(
-        `CREATE TEMP TABLE ${table}(id int primary key,embedding ${column.typeParams?.sql})`,
+        `CREATE TEMP TABLE ${table}(id int primary key,embedding ${column.typeParams.sql})`,
       );
       await client.query(
         `INSERT INTO ${table} VALUES(1,'[1,0,0]'),(2,'[0,1,0]')`,

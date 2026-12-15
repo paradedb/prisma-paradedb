@@ -50,6 +50,16 @@ export function join(values: readonly Value[]) {
   );
 }
 
+// PostgreSQL named arguments. Omit only undefined so false and zero survive.
+export function namedArgs(options: Record<string, Value | undefined>) {
+  const args: SQL[] = [];
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined)
+      args.push(sql`${syntax(identifier(key))} => ${value}`);
+  }
+  return args;
+}
+
 export function columnType(column: Field) {
   const params = column.returnType.codec?.typeParams;
   return params &&

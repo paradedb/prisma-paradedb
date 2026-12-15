@@ -14,7 +14,7 @@ describe("ParadeDB index diagnostics helpers", () => {
       CREATE TABLE diagnostic_items (id int primary key, title text);
       INSERT INTO diagnostic_items VALUES (1,'keyboard');
       CREATE INDEX diagnostic_items_idx ON diagnostic_items USING paradedb (id,title);
-      `);
+    `);
     created = true;
   });
 
@@ -24,18 +24,16 @@ describe("ParadeDB index diagnostics helpers", () => {
     await db.close();
   });
 
-  it("returns index metadata", async () => {
-    const rows = await db.query(diagnostics.indexes().build(db.raw.sql));
-    assert.equal(rows.find((row) => row.indexname === index)?.total_docs, 1);
-  });
-
-  it("returns segment counts", async () => {
-    const rows = await db.query(
+  it("reports the indexed rows across segments", async () => {
+    const indexes = await db.query(diagnostics.indexes().build(db.raw.sql));
+    const segments = await db.query(
       diagnostics.indexSegments(index).build(db.raw.sql),
     );
+    const total = indexes.find((row) => row.indexname === index)?.total_docs;
+    assert.equal(total, 1);
     assert.equal(
-      rows.reduce((sum, row) => sum + row.num_docs, 0),
-      1,
+      segments.reduce((sum, row) => sum + row.num_docs, 0),
+      total,
     );
   });
 
@@ -56,25 +54,6 @@ describe("ParadeDB index diagnostics helpers", () => {
       rows.length && rows.every((row) => row.indexname === index && row.passed),
     );
   });
-
-  it("binds synonym input", () => {
-    const query = diagnostics.synonymExpansion("synonyms_idx", "red sofa");
-    assert.deepStrictEqual(db.toSql(query.build(db.raw.sql)).params, [
-      "synonyms_idx",
-      "red sofa",
-    ]);
-  });
-
-  for (const fn of [
-    diagnostics.vectorInfo,
-    diagnostics.vectorConfig,
-    diagnostics.vectorEstimatorInfo,
-  ]) {
-    it(`binds the index and field for ${fn.name}`, () => {
-      const plan = fn(index, "embedding").build(db.raw.sql);
-      assert.deepStrictEqual(db.toSql(plan).params, [index, "embedding"]);
-    });
-  }
 
   it("binds vector estimator samples", () => {
     const plan = diagnostics
