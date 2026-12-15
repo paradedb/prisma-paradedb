@@ -36,7 +36,7 @@
 
 ## ParadeDB for Prisma
 
-The official [Prisma](https://www.prisma.io/) integration for ParadeDB.
+The official [Prisma](https://www.prisma.io/) integration for ParadeDB. Get started with the [setup guide](https://www.paradedb.com/docs/start/connect-your-app).
 
 ## Requirements & Compatibility
 
@@ -46,61 +46,6 @@ The official [Prisma](https://www.prisma.io/) integration for ParadeDB.
 | Prisma               | 8.0+      |
 | PostgreSQL           | 15+       |
 | ParadeDB / pg_search | 0.28.0+   |
-
-## Getting Started
-
-Use Node 22.18+ and Prisma ORM 8.0.0-rc.28. Keep the Prisma ORM packages on the same RC. The corresponding Prisma CLI version used here is 8.0.0-rc.39.
-
-```bash
-pnpm add @paradedb/prisma-paradedb
-```
-
-Register the default export from each entry point in your Prisma app:
-
-| Entry point                         | Where to register it                                      |
-| ----------------------------------- | --------------------------------------------------------- |
-| `@paradedb/prisma-paradedb/control` | `extensions: [paradedb]` in your Prisma ORM configuration |
-| `@paradedb/prisma-paradedb/pack`    | `extensions: { paradedb }` in `defineContract`            |
-| `@paradedb/prisma-paradedb/runtime` | `extensions: [paradedb]` in `postgres`                    |
-
-Add an index to your [model](tests/mock-items.ts):
-
-```ts
-constraints.index([cols.id, cols.description, cols.category], {
-  name: "mock_items_idx",
-  type: "paradedb",
-  options: {},
-});
-```
-
-Run `prisma contract emit` and apply the migration. For a new database, run `prisma db init`. Make sure `vector` is installed and `paradedb` is on the database search path so Prisma can verify `pg_search`.
-
-Search with the [Prisma client](tests/db.ts):
-
-```ts
-const items = await db.orm.public.Item.where((item) =>
-  item.description.paradeDbMatch("running"),
-)
-  .orderBy((item) => item.id.paradeDbScore().desc())
-  .limit(10)
-  .all();
-```
-
-Use the SQL query builder for [snippets, aggregations and vector search](tests/query.test.ts):
-
-```ts
-import { search } from "@paradedb/prisma-paradedb";
-
-const plan = db.sql.public.mock_items
-  .select("id")
-  .select("snippet", (f) => search.snippet(f.description))
-  .where((f) => search.matchAll(f.description, "running shoes"))
-  .build();
-
-const rows = await db.query(plan);
-```
-
-For expression indexes and vector operator classes, use `indexing.paradedbIndex` in a SQL migration. Prisma contract indexes accept plain columns.
 
 ## Contributing
 
@@ -113,5 +58,3 @@ If you're missing a feature or have found a bug, please open a [GitHub Issue](ht
 ## License
 
 ParadeDB for Prisma is licensed under the [MIT License](LICENSE).
-
-The bundled `pg_search` contract and migration data in `src/migrations` come from Prisma’s ParadeDB extension and are licensed under the [Apache License 2.0](LICENSE-APACHE).
