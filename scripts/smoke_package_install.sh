@@ -67,6 +67,15 @@ const { sql, params } = db.toSql(plan);
 if (!sql.includes("&&& $1") || params[0] !== "running shoes") {
   throw new Error(sql);
 }
+const items = db.orm.public.Item;
+items.using.mock_items_search_idx("running shoes").limit(5);
+items.using.features_nearest([1,2,3,4,5,6,7,8]).limit(1);
+// @ts-expect-error Use the model field name, not the mapped column.
+items.using.embedding_nearest;
+// @ts-expect-error Only vector fields get nearest methods.
+items.using.description_nearest;
+// @ts-expect-error Only declared ParadeDB indexes get search methods.
+items.using.unknown_index;
 EOF_TS
 
 "${ROOT_DIR}/node_modules/.bin/tsc" --module nodenext --resolveJsonModule --strict --skipLibCheck --noEmit consumer.ts

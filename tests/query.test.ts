@@ -640,3 +640,49 @@ describe("vector search", () => {
     assert.deepStrictEqual(await db.query(plan), [{ id: 3 }]);
   });
 });
+
+describe("Prisma collection methods", () => {
+  const items = db.orm.public.Item;
+  it("searches by logical index name and ranks matches", async () => {
+    const rows = await items.using
+      .mock_items_search_idx("running shoes")
+      .limit(5)
+      .all();
+    assert.equal(rows[0].id, 3);
+    const filtered = await items
+      .where({ id: 3 })
+      .select("id")
+      .using.mock_items_search_idx("description:running")
+      .all();
+    assert.deepStrictEqual(filtered, [{ id: 3 }]);
+    const absent = await items.using
+      .mock_items_search_idx("nonexistentterm")
+      .all();
+    assert.deepStrictEqual(absent, []);
+  });
+
+  it("uses model names and skips null pgvector embeddings", async () => {
+    const model = items.select("id");
+    await items.where({ id: 2 }).update({ pg_embedding: [1, 0, 0] });
+    await items.where({ id: 3 }).update({ pg_embedding: [0, 1, 0] });
+    const rows = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0, 0])
+      .all();
+    assert.deepStrictEqual(rows, [{ id: 2 }, { id: 3 }]);
+    const exact = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0, 0], 0)
+      .all();
+    assert.deepStrictEqual(exact, [{ id: 2 }]);
+  });
+
+  it("orders by cosine distance on a mapped field", async () => {
+    const [row] = await items.where({ id: 3 }).all();
+    const near = await items.using
+      .features_nearest(row.features, 0.001)
+      .limit(3)
+      .all();
+    assert.ok(near.some((item) => item.id === 3));
+  });
+});
