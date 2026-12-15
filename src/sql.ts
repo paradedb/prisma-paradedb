@@ -65,6 +65,10 @@ export function identifier(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
 }
 
+export function tableName(name: string) {
+  return name.split(".").map(identifier).join(".");
+}
+
 export function quote(value: string) {
   return (
     (value.includes("\\") ? "E" : "") +

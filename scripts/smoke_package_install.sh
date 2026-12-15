@@ -57,7 +57,7 @@ cat >package.json <<'JSON'
 }
 JSON
 
-pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" "${TARBALL}"
+pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" "@prisma/orm-target-postgres@${PRISMA_VERSION}" "${TARBALL}"
 
 cat >consumer.ts <<'EOF_TS'
 import { search } from "@paradedb/prisma-paradedb";

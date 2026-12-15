@@ -2,10 +2,11 @@ import type { QueryOperationTypesFunction } from "@prisma/orm-family-sql/contrac
 import type {
   CodecExpression,
   CodecTypesBase,
+  TraitExpression,
 } from "@prisma/orm-family-sql/relational-core/expression";
 import * as search from "./search.ts";
 
-const text = { codecId: "pg/text@1" } as const;
+const text = { traits: ["textual"] } as const;
 const key = { codecId: "pg/int4@1" } as const;
 
 export const operations = {
@@ -41,11 +42,9 @@ export type QueryOperationTypes<CT extends CodecTypesBase> = {
   [K in keyof typeof operations]: {
     readonly self: (typeof operations)[K]["self"];
     readonly impl: (
-      self: CodecExpression<
-        (typeof operations)[K]["self"]["codecId"],
-        boolean,
-        CT
-      >,
+      self: (typeof operations)[K]["self"] extends typeof text
+        ? TraitExpression<typeof text.traits, boolean, CT>
+        : CodecExpression<typeof key.codecId, boolean, CT>,
       ...args: Tail<Parameters<(typeof operations)[K]["impl"]>>
     ) => ReturnType<(typeof operations)[K]["impl"]>;
   };

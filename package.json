@@ -71,7 +71,8 @@
   },
   "peerDependencies": {
     "@prisma/orm-family-sql": "8.0.0-rc.28",
-    "@prisma/orm-postgres": "8.0.0-rc.28"
+    "@prisma/orm-postgres": "8.0.0-rc.28",
+    "@prisma/orm-target-postgres": "8.0.0-rc.28"
   },
   "devDependencies": {
     "@prisma/cli-engine": "0.10.4",

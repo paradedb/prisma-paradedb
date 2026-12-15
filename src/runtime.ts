@@ -4,7 +4,7 @@ import pack from "./pack.ts";
 
 const descriptor: SqlRuntimeExtensionDescriptor<"postgres"> = {
   ...pack,
-  codecs: () => [],
+  codecs: () => pack.types.codecTypes.codecDescriptors,
   queryOperations: () => operations,
   create: () => ({ familyId: pack.familyId, targetId: pack.targetId }),
 };
