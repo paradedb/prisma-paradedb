@@ -78,8 +78,8 @@
     "@prisma/orm-framework": "8.0.0-rc.28",
     "@prisma/orm-toolchain": "8.0.0-rc.28",
     "@types/node": "^26.0.1",
-    "@types/pg": "8.20.4",
-    "pg": "8.22.0",
+    "@types/pg": "8.23.1",
+    "pg": "8.23.1",
     "prettier": "^3.9.6",
     "prisma": "8.0.0-rc.39",
     "temporal-polyfill": "^1.0.8",
@@ -90,6 +90,6 @@
     "node": ">=22.18.0"
   },
   "dependencies": {
-    "arktype": "^2.2.10"
+    "arktype": "^3.0.6"
   }
 }
