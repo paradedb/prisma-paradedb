@@ -105,7 +105,7 @@ describe("ParadeDB indexing helpers", () => {
 
   it("creates a partial index with JSON and tokenized expressions", async () => {
     await client.query(
-      "CREATE TEMP TABLE products(id int primary key,title text,metadata jsonb)",
+      "CREATE TEMP TABLE products(id int primary key,title text,metadata jsonb,categories text[],tags varchar(255)[])",
     );
     const statement = indexing.createIndexSql(
       "products",
@@ -113,6 +113,8 @@ describe("ParadeDB indexing helpers", () => {
       indexing.indexExpression(
         "id",
         indexing.paradedbField("title", tokenizer.simple()),
+        "categories",
+        "tags",
         indexing.paradedbField(
           indexing.jsonText("metadata", "color"),
           tokenizer.literal({ alias: "color" }),

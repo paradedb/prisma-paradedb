@@ -187,7 +187,7 @@ describe("ParadeDB query language", () => {
 
   it("casts a varchar key using its storage codec", () => {
     const plan = ids
-      .where((f) => search.moreLikeThisId(f.category, "books"))
+      .where((f, fn) => fn.paradeDbMoreLikeThisId(f.category, "books"))
       .build();
     assert.match(db.toSql(plan).sql, /key_value => \$1::varchar/);
   });
@@ -452,17 +452,19 @@ describe("synonym expansion", () => {
 describe("vector search", () => {
   const vector = [1, 2, 3, 4, 5, 6, 7, 8];
 
-  for (const metric of [
-    search.l2Distance,
-    search.cosineDistance,
-    search.innerProduct,
-  ]) {
+  for (const [metric, operator] of [
+    [search.l2Distance, "<->"],
+    [search.cosineDistance, "<=>"],
+    [search.innerProduct, "<#>"],
+  ] as const) {
     it(`orders by ${metric.name}`, async () => {
       const plan = ids
         .orderBy((f) => metric(f.embedding, vector))
         .limit(5)
         .build();
-      assert.deepStrictEqual(db.toSql(plan).params, [JSON.stringify(vector)]);
+      const { sql, params } = db.toSql(plan);
+      assert.ok(sql.includes(` ${operator} $1`), sql);
+      assert.deepStrictEqual(params, [JSON.stringify(vector)]);
       assert.equal((await db.query(plan)).length, 5);
     });
   }

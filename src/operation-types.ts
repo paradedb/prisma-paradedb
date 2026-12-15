@@ -1,13 +1,13 @@
 import type { QueryOperationTypesFunction } from "@prisma/orm-family-sql/contract/types";
 import type {
-  CodecExpression,
   CodecTypesBase,
   TraitExpression,
 } from "@prisma/orm-family-sql/relational-core/expression";
 import * as search from "./search.ts";
 
 const text = { traits: ["textual"] } as const;
-const key = { codecId: "pg/int4@1" } as const;
+// Integer, UUID and text keys share Prisma's order trait.
+const key = { traits: ["order"] } as const;
 
 export const operations = {
   paradeDbMatch: { self: text, impl: search.match },
@@ -42,9 +42,11 @@ export type QueryOperationTypes<CT extends CodecTypesBase> = {
   [K in keyof typeof operations]: {
     readonly self: (typeof operations)[K]["self"];
     readonly impl: (
-      self: (typeof operations)[K]["self"] extends typeof text
-        ? TraitExpression<typeof text.traits, boolean, CT>
-        : CodecExpression<typeof key.codecId, boolean, CT>,
+      self: TraitExpression<
+        (typeof operations)[K]["self"]["traits"],
+        boolean,
+        CT
+      >,
       ...args: Tail<Parameters<(typeof operations)[K]["impl"]>>
     ) => ReturnType<(typeof operations)[K]["impl"]>;
   };
