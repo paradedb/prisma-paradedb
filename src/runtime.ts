@@ -1,8 +1,15 @@
-import base from "@prisma/orm-extension-paradedb/runtime";
+import type { SqlRuntimeExtensionDescriptor } from "@prisma/orm-family-sql/runtime";
 import { operations } from "./operations.ts";
+import pack from "./pack.ts";
 
-const descriptor: typeof base = {
-  ...base,
-  queryOperations: () => ({ ...base.queryOperations?.(), ...operations }),
+const descriptor: SqlRuntimeExtensionDescriptor<"postgres"> = {
+  kind: pack.kind,
+  id: pack.id,
+  version: pack.version,
+  familyId: pack.familyId,
+  targetId: pack.targetId,
+  codecs: () => [],
+  queryOperations: () => operations,
+  create: () => ({ familyId: pack.familyId, targetId: pack.targetId }),
 };
 export default descriptor;

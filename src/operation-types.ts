@@ -1,4 +1,3 @@
-import type { QueryOperationTypes as Base } from "@prisma/orm-extension-paradedb/operation-types";
 import type { QueryOperationTypesFunction } from "@prisma/orm-family-sql/contract/types";
 import type {
   CodecExpression,
@@ -23,8 +22,7 @@ type Methods<CT extends CodecTypesBase> = {
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest]
   ? Rest
   : never;
-export type QueryOperationTypes<CT extends CodecTypesBase> = Base<CT> &
-  Methods<CT>;
+export type QueryOperationTypes<CT extends CodecTypesBase> = Methods<CT>;
 export interface QueryOperationTypesForCodecs extends QueryOperationTypesFunction {
   readonly queryOperationTypes: QueryOperationTypes<this["codecTypes"]>;
 }

@@ -1,26 +1,29 @@
-import base from "@prisma/orm-extension-paradedb/pack";
 import { paradedbIndexTypes } from "./index-types.ts";
 import type { QueryOperationTypesForCodecs } from "./operation-types.ts";
 export type { QueryOperationTypesForCodecs } from "./operation-types.ts";
 export type {
-  ParadeDbProximityChain,
+  ProximityExpr as ParadeDbProximityChain,
   ProximityWithinOptions,
-} from "@prisma/orm-extension-paradedb/pack";
+} from "./search.ts";
 
-const { __queryOperationTypes: _baseOperations, ...baseMetadata } = base;
 const metadata = {
-  ...baseMetadata,
+  kind: "extension",
+  id: "paradedb",
+  familyId: "sql",
+  targetId: "postgres",
+  version: "0.0.1",
   indexTypes: paradedbIndexTypes,
   types: {
     queryOperationTypes: {
       import: {
-        ...base.types.queryOperationTypes.import,
         package: "@paradedb/prisma-paradedb/operation-types",
+        named: "QueryOperationTypes",
+        alias: "ParadeDbQueryOperationTypes",
       },
     },
   },
 } as const;
-const paradedb: typeof metadata & {
+const pack: typeof metadata & {
   readonly __queryOperationTypes?: QueryOperationTypesForCodecs;
 } = metadata;
-export default paradedb;
+export default pack;

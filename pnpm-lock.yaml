@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@prisma/orm-extension-paradedb':
-        specifier: 8.0.0-rc.28
-        version: 8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2)
       '@prisma/orm-family-sql':
         specifier: 8.0.0-rc.28
         version: 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2)
@@ -431,18 +428,6 @@ packages:
 
   '@prisma/management-api-sdk@1.101.0':
     resolution: {integrity: sha512-q06lds4gANEm78l4kZxjMxJcIXAEjj6IeC/9DzASnubaEZuaf1rgvBIpyaK5//iEx6L2gsEHbzQzY4d/p87SZw==}
-
-  '@prisma/orm-extension-paradedb@8.0.0-rc.28':
-    resolution: {integrity: sha512-5ilHgsotqhJp0mFUj/7qLUlWa0pPha9QGD8cDAQxcjOhi2pcHG5j5RmFLAUROD4BCs+INF/1VaEmPeNdoh4k7A==}
-    engines: {node: '>=24'}
-    peerDependencies:
-      '@prisma/orm-family-sql': 8.0.0-rc.28
-      '@prisma/orm-framework': 8.0.0-rc.28
-      '@prisma/orm-toolchain': 8.0.0-rc.28
-      typescript: '>=5.9'
-    peerDependenciesMeta:
-      typescript:
-        optional: true
 
   '@prisma/orm-family-sql@8.0.0-rc.28':
     resolution: {integrity: sha512-5/bR+cREch3///KetNtFQUidkPqmHiZO9oi3H141lZzpfkJZIBX/ISm5MLOzt17ia8Rhg/YtKO6JLEshTzgxpw==}
@@ -2395,15 +2380,6 @@ snapshots:
   '@prisma/management-api-sdk@1.101.0':
     dependencies:
       openapi-fetch: 0.14.0
-
-  '@prisma/orm-extension-paradedb@8.0.0-rc.28(@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2)':
-    dependencies:
-      '@prisma/orm-family-sql': 8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2)
-      '@prisma/orm-framework': 8.0.0-rc.28(typescript@7.0.2)
-      '@prisma/orm-toolchain': 8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2)
-      arktype: 2.2.10
-    optionalDependencies:
-      typescript: 7.0.2
 
   '@prisma/orm-family-sql@8.0.0-rc.28(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(@prisma/orm-toolchain@8.0.0-rc.28(@prisma/cli-engine@0.10.4(@prisma/management-api-sdk@1.101.0)(magicast@0.5.5))(@prisma/orm-framework@8.0.0-rc.28(typescript@7.0.2))(magicast@0.5.5)(typescript@7.0.2))(typescript@7.0.2)':
     dependencies:

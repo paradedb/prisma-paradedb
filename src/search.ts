@@ -16,15 +16,17 @@ import { type Tokenizer, renderTokenizer } from "./tokenizer.ts";
 
 type SearchValue = string | string[] | Field;
 
-export function boost(value: SearchValue, factor: number): SQL {
+export function boost(value: SearchValue, factor: number): SQL<"pg/text@1"> {
   return sql`${renderSearchValue(value)}::pdb.boost(${syntax(numeric(factor))})`;
 }
 
-export function constant(value: SearchValue, score: number): SQL {
+export function constant(value: SearchValue, score: number): SQL<"pg/text@1"> {
   return sql`${renderSearchValue(value)}::pdb.const(${syntax(numeric(score))})`;
 }
 
-export function slop(value: SearchValue, n: number): SQL {
+export function slop(value: SearchValue, n: number): SQL<"pg/text@1"> {
+  if (!Number.isSafeInteger(n) || n < 0)
+    throw new RangeError("Expected non-negative slop");
   return sql`${renderSearchValue(value)}::pdb.slop(${syntax(numeric(n))})`;
 }
 
@@ -33,7 +35,9 @@ export function fuzzy(
   distance: number,
   prefix?: boolean,
   transpositionCostOne?: boolean,
-): SQL {
+): SQL<"pg/text@1"> {
+  if (!Number.isInteger(distance) || distance < 0 || distance > 2)
+    throw new RangeError("Fuzzy distance must be 0, 1 or 2");
   const args = [numeric(distance)];
   if (prefix !== undefined) args.push(prefix ? "t" : "f");
   if (transpositionCostOne !== undefined)
@@ -42,7 +46,10 @@ export function fuzzy(
   return sql`${renderSearchValue(value)}::pdb.fuzzy(${syntax(args.join(", "))})`;
 }
 
-export function tokenize(value: SearchValue, tokenizer: Tokenizer): SQL {
+export function tokenize(
+  value: SearchValue,
+  tokenizer: Tokenizer,
+): SQL<"pg/text@1"> {
   return sql`${renderSearchValue(value)}::${syntax(renderTokenizer(tokenizer))}`;
 }
 
@@ -114,6 +121,10 @@ export function snippetPositions(
   options: { limit?: number; offset?: number } = {},
 ) {
   return json`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`;
+}
+
+export function match(column: Field, value: string | Field) {
+  return predicate`${column} @@@ ${value}`;
 }
 
 export function matchAll(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
@@ -204,6 +215,10 @@ export function rangeTerm(
     : predicate`${column} @@@ pdb.range_term(${input}::${syntax(type)}, ${relation})`;
 }
 
+export interface ProximityWithinOptions {
+  readonly ordered?: boolean;
+}
+
 export class ProximityExpr extends SQL<"pg/text@1"> {
   constructor(expr: SQL) {
     super(expr.parts, "pg/text@1");
@@ -211,8 +226,11 @@ export class ProximityExpr extends SQL<"pg/text@1"> {
   within(
     distance: number,
     other: ProximityValue,
-    ordered = false,
+    options: boolean | ProximityWithinOptions = false,
   ): ProximityExpr {
+    if (!Number.isSafeInteger(distance) || distance < 0)
+      throw new RangeError("Expected a non-negative proximity distance");
+    const ordered = typeof options === "boolean" ? options : options.ordered;
     const op = syntax(ordered ? "##>" : "##");
     return new ProximityExpr(
       sql`((${this} ${op} ${distance}::int4) ${op} ${other})`,
@@ -220,7 +238,7 @@ export class ProximityExpr extends SQL<"pg/text@1"> {
   }
 }
 
-export function proxStr(value: string): ProximityExpr {
+export function proxStr(value: string | Field): ProximityExpr {
   return new ProximityExpr(sql`${value}`);
 }
 

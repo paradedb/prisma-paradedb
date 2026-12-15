@@ -287,3 +287,34 @@ test("index native and pgvector columns", async () => {
     assert.equal(rows[0].id, 2);
   }
 });
+
+test("Prisma query functions compose modifiers and proximity", async () => {
+  const items = db.sql.public.mock_items;
+  const fuzzy = await db.query(
+    items
+      .select("id")
+      .where((f, fn) =>
+        fn.paradeDbMatch(
+          f.description,
+          fn.paradeDbBoost(fn.paradeDbFuzzy("shoes", 1), 2),
+        ),
+      )
+      .build(),
+  );
+  assert.deepEqual(fuzzy.map((row) => row.id).sort(), [1, 3]);
+  const near = await db.query(
+    items
+      .select("id")
+      .where((f, fn) =>
+        fn.paradeDbMatch(
+          f.description,
+          fn.paradeDbProximity("running").within(1, "shoes", { ordered: true }),
+        ),
+      )
+      .build(),
+  );
+  assert.deepEqual(
+    near.map((row) => row.id),
+    [1],
+  );
+});

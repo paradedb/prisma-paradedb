@@ -42,14 +42,14 @@ The official [Prisma](https://www.prisma.io/) integration for ParadeDB.
 
 | Component            | Supported |
 | -------------------- | --------- |
-| Node                 | 24+       |
+| Node                 | 22.18+    |
 | Prisma               | 8.0+      |
 | PostgreSQL           | 15+       |
 | ParadeDB / pg_search | 0.28.0+   |
 
 ## Getting Started
 
-Use Node 24+ and Prisma ORM 8.0.0-rc.28. Keep the Prisma ORM packages on the same RC. The corresponding Prisma CLI version used here is 8.0.0-rc.39.
+Use Node 22.18+ and Prisma ORM 8.0.0-rc.28. Keep the Prisma ORM packages on the same RC. The corresponding Prisma CLI version used here is 8.0.0-rc.39.
 
 ```bash
 pnpm add @paradedb/prisma-paradedb
@@ -113,3 +113,5 @@ If you're missing a feature or have found a bug, please open a [GitHub Issue](ht
 ## License
 
 ParadeDB for Prisma is licensed under the [MIT License](LICENSE).
+
+The bundled `pg_search` contract and migration data in `src/migrations` come from Prisma’s ParadeDB extension and are licensed under the [Apache License 2.0](LICENSE-APACHE).

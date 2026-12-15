@@ -59,7 +59,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "LICENSE-APACHE"
   ],
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
@@ -88,10 +89,9 @@
   },
   "packageManager": "pnpm@11.23.0",
   "engines": {
-    "node": ">=24"
+    "node": ">=22.18.0"
   },
   "dependencies": {
-    "@prisma/orm-extension-paradedb": "8.0.0-rc.28",
     "arktype": "^2.2.10"
   }
 }
