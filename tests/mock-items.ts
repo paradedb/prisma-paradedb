@@ -37,7 +37,7 @@ export const contract = defineContract(
         description: field.column(textColumn),
         rating: field.column(int4Column),
         category: field.column(varcharColumn(255)),
-        in_stock: field.column(boolColumn),
+        inStock: field.column(boolColumn).column("in_stock"),
         metadata: field.column(jsonbColumn),
         created_at: field.column(timestampStringColumn),
         last_updated_date: field.column(dateStringColumn),
@@ -45,12 +45,12 @@ export const contract = defineContract(
         weight_range: field.column(rawColumn(sql`int4range`)),
         // TODO: Use vector() and pdb.vector_l2_ops and drop the cast in query.test.ts
         // once Prisma's reportedSqlType() preserves pdb.vector during db init verification.
-        embedding: field.column(pgvector({ dimensions: 8 })),
+        features: field.column(pgvector({ dimensions: 8 })).column("embedding"),
       },
     });
     return {
       models: {
-        Item: Item.sql(({ constraints }) => ({
+        Item: Item.sql(({ cols, constraints }) => ({
           table: "mock_items",
           indexes: [
             constraints.index({
@@ -58,15 +58,15 @@ export const contract = defineContract(
               type: "paradedb",
               options: indexOptions({ targetSegmentCount: 1 }),
               expression: indexExpression(
-                "id",
-                paradedbField("description", simple()),
-                "category",
-                "rating",
-                "in_stock",
-                "created_at",
-                "metadata",
-                "weight_range",
-                vectorField("embedding", "l2", "vector"),
+                cols.id,
+                paradedbField(cols.description, simple()),
+                cols.category,
+                cols.rating,
+                cols.inStock,
+                cols.created_at,
+                cols.metadata,
+                cols.weight_range,
+                vectorField(cols.features),
               ),
               where: sql`id > 0`,
             }),

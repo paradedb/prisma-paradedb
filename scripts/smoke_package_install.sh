@@ -36,7 +36,7 @@ fi
 
 # The published tarball must carry the build output and its type declarations.
 for entry in package/dist/index.js package/dist/index.d.ts; do
-  if ! tar -tzf "${TARBALL}" | grep -Fxq "${entry}"; then
+  if ! tar -tzf "${TARBALL}" | grep -Fx "${entry}" >/dev/null; then
     echo "❌ ${entry} missing from the packed tarball" >&2
     exit 1
   fi
@@ -57,7 +57,7 @@ cat >package.json <<'JSON'
 }
 JSON
 
-pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" "${TARBALL}"
+pnpm add "@prisma/orm-postgres@${PRISMA_VERSION}" "@prisma/orm-family-sql@${PRISMA_VERSION}" "@prisma/orm-target-postgres@${PRISMA_VERSION}" "${TARBALL}"
 
 cat >consumer.ts <<'EOF_TS'
 import { search } from "@paradedb/prisma-paradedb";

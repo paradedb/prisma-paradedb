@@ -21,7 +21,7 @@ describe("ParadeDB indexing helpers", () => {
     assert.equal(idx.where, "id > 0");
     assert.match(
       idx.expression,
-      /"description".*::pdb.simple.*"embedding" vector_l2_ops/,
+      /"description".*::pdb.simple.*"in_stock".*"embedding" vector_l2_ops/,
     );
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
   });
@@ -77,8 +77,12 @@ describe("ParadeDB indexing helpers", () => {
 
   it("quotes identifiers", () => {
     assert.equal(
-      indexing.createIndexSql("items", 'idx"1', indexing.indexExpression("id")),
-      `CREATE INDEX "idx""1" ON "items" USING paradedb ("id")`,
+      indexing.createIndexSql(
+        "public.items",
+        'idx"1',
+        indexing.indexExpression("id"),
+      ),
+      `CREATE INDEX "idx""1" ON "public"."items" USING paradedb ("id")`,
     );
   });
 
@@ -135,6 +139,29 @@ describe("ParadeDB indexing helpers", () => {
         background_layer_sizes: "100MB",
         mutable_segment_rows: 0,
       },
+    );
+  });
+
+  it("creates a vector index with build options", async () => {
+    await client.query(
+      "CREATE TEMP TABLE vectors(id int primary key, embedding pdb.vector(8))",
+    );
+    await client.query(
+      indexing.createIndexSql(
+        "vectors",
+        "vectors_idx",
+        indexing.indexExpression("id", indexing.vectorField("embedding")),
+        {
+          trainingSampleRatio: 0.01,
+          targetLeafSize: 32,
+          partitionBy: ["id"],
+          targetSegmentCount: 8,
+          quantization: 0,
+          layerSizes: "0",
+          backgroundLayerSizes: "100MB, 1GB",
+          mutableSegmentRows: 0,
+        },
+      ),
     );
   });
 

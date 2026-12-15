@@ -1,8 +1,13 @@
+import type {
+  ColumnRef,
+  DeferredIndexColumn,
+  DeferredIndexExpression,
+} from "@prisma/orm-family-sql/contract-ts/contract-builder";
 import { SqlExpression } from "@prisma/orm-family-sql/contract/sql-expression";
-import { rawColumn } from "@prisma/orm-postgres/adapter/column-types";
 import type { IndexTypes } from "./index-types.ts";
 import {
   identifier,
+  tableName,
   quote,
   numeric,
   sql,
@@ -17,7 +22,10 @@ import {
 
 type VectorKind = "pdb.vector" | "vector";
 type VectorOptions = { dimensions: number };
-type VectorColumn = ReturnType<typeof rawColumn>;
+type VectorColumn = {
+  codecId: "paradedb/vector@1" | "paradedb/pgvector@1";
+  typeParams: { sql: string };
+};
 
 function vectorColumn(
   kind: VectorKind,
@@ -25,7 +33,10 @@ function vectorColumn(
 ): VectorColumn {
   if (!Number.isSafeInteger(dimensions) || dimensions < 1)
     throw new RangeError("Vector dimensions must be a positive integer");
-  return rawColumn(new SqlExpression(`${kind}(${dimensions})`));
+  return {
+    codecId: kind === "vector" ? "paradedb/pgvector@1" : "paradedb/vector@1",
+    typeParams: { sql: `${kind}(${dimensions})` },
+  };
 }
 
 // Prisma 8 RC drops the schema qualifier during verification. Create native columns in SQL.
@@ -78,7 +89,35 @@ function render(field: IndexField) {
   return typeof field === "string" ? identifier(field) : field.text;
 }
 
-export function paradedbField(column: IndexField, tokenizer: Tokenizer) {
+type ContractField = ColumnRef | MappedField;
+type MappedField = {
+  field: ColumnRef;
+  render: (column: DeferredIndexColumn) => SqlExpression;
+};
+
+export function paradedbField(
+  column: ContractField,
+  tokenizer: Tokenizer,
+): MappedField;
+export function paradedbField(
+  column: IndexField,
+  tokenizer: Tokenizer,
+): SqlExpression;
+export function paradedbField(
+  column: IndexField | ContractField,
+  tokenizer: Tokenizer,
+): SqlExpression | MappedField {
+  if (typeof column !== "string" && !(column instanceof SqlExpression)) {
+    if ("field" in column)
+      return {
+        field: column.field,
+        render: (col) => paradedbField(column.render(col), tokenizer),
+      };
+    return {
+      field: column,
+      render: (col) => paradedbField(col.name, tokenizer),
+    };
+  }
   return new SqlExpression(
     `((${render(column)})::${renderTokenizer(tokenizer)})`,
   );
@@ -86,14 +125,35 @@ export function paradedbField(column: IndexField, tokenizer: Tokenizer) {
 
 export type VectorMetric = "l2" | "cosine" | "ip";
 export function vectorField(
+  column: ColumnRef,
+  metric?: VectorMetric,
+  type?: VectorKind | VectorColumn,
+): MappedField;
+export function vectorField(
   column: string,
+  metric?: VectorMetric,
+  type?: VectorKind | VectorColumn,
+): SqlExpression;
+export function vectorField(
+  column: string | ColumnRef,
   metric: VectorMetric = "l2",
-  type: VectorKind | VectorColumn = "pdb.vector",
+  type?: VectorKind | VectorColumn,
 ) {
+  if (typeof column !== "string")
+    return {
+      field: column,
+      render: (col: DeferredIndexColumn) =>
+        vectorField(
+          col.name,
+          metric,
+          type ??
+            (col.codecId === "paradedb/pgvector@1" ? "vector" : "pdb.vector"),
+        ),
+    };
   const kind =
     typeof type === "string"
       ? type
-      : type.typeParams?.sql.startsWith("vector(")
+      : type?.codecId === "paradedb/pgvector@1"
         ? "vector"
         : "pdb.vector";
   if (!["l2", "cosine", "ip"].includes(metric))
@@ -103,20 +163,47 @@ export function vectorField(
   );
 }
 
+export function jsonText(column: ColumnRef, key: string): MappedField;
 export function jsonText(column: string, key: string): SqlExpression;
 export function jsonText(column: Field, key: string): SQL;
 export function jsonText(
-  column: Field | string,
+  column: Field | string | ColumnRef,
   key: string,
-): SQL | SqlExpression {
+): SQL | SqlExpression | MappedField {
+  if (typeof column !== "string" && "fieldName" in column)
+    return { field: column, render: (col) => jsonText(col.name, key) };
   return typeof column === "string"
     ? new SqlExpression(`${identifier(column)} ->> ${quote(key)}`)
     : sql`${column} ->> ${key}`;
 }
 
-/** The expression for constraints.index() uses physical column names. */
-export function indexExpression(...fields: [IndexField, ...IndexField[]]) {
-  return new SqlExpression(fields.map(render).join(", "));
+/** Resolve contract fields after Prisma applies column mappings and naming conventions. */
+export function indexExpression(
+  ...fields: [IndexField, ...IndexField[]]
+): SqlExpression;
+export function indexExpression(
+  ...fields: [ContractField, ...ContractField[]]
+): DeferredIndexExpression;
+export function indexExpression(
+  ...fields: IndexField[] | ContractField[]
+): SqlExpression | DeferredIndexExpression {
+  if (fields.every((f) => typeof f === "string" || f instanceof SqlExpression))
+    return new SqlExpression(fields.map(render).join(", "));
+  if (
+    !fields.every((f) => typeof f !== "string" && !(f instanceof SqlExpression))
+  )
+    throw new TypeError("Cannot mix column references and SQL names");
+  return {
+    fields: fields.map((f) => ("field" in f ? f.field : f)),
+    render: (columns) =>
+      fields
+        .map((f, i) =>
+          "field" in f
+            ? f.render(columns[i]).text
+            : identifier(columns[i].name),
+        )
+        .join(", "),
+  };
 }
 
 /** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */
@@ -137,5 +224,5 @@ export function createIndexSql(
     ? "CREATE INDEX CONCURRENTLY"
     : "CREATE INDEX";
   const where = options.where ? " WHERE " + options.where.text : "";
-  return `${prefix} ${identifier(name)} ON ${identifier(table)} USING paradedb (${expression.text})${suffix}${where}`;
+  return `${prefix} ${identifier(name)} ON ${tableName(table)} USING paradedb (${expression.text})${suffix}${where}`;
 }

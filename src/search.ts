@@ -12,6 +12,7 @@ import {
   distance,
   syntax,
   identifier,
+  tableName,
   quote,
   numeric,
   join,
@@ -83,8 +84,8 @@ export function scoreExplanation(value: unknown): ScoreExplanation {
 }
 
 /** Explain the BM25 score of the row. Pass the same column as to `score`. */
-export function explainScore(column: Field): SQL<"pg/jsonb@1"> {
-  return json`pdb.explain_score(${column})`;
+export function explainScore(column: Field) {
+  return raw`pdb.explain_score(${column})`.returns("paradedb/score@1");
 }
 
 export function exists(column: Field): SQL<"pg/bool@1"> {
@@ -138,7 +139,24 @@ export function snippetPositions(
   column: Field,
   options: { limit?: number; offset?: number } = {},
 ) {
-  return json`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`;
+  return raw`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`.returns(
+    "paradedb/positions@1",
+  );
+}
+
+/** Decode the JSON result of snippetPositions into byte offset pairs. */
+export function snippetOffsets(value: unknown): [number, number][] {
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (pair) =>
+        Array.isArray(pair) &&
+        pair.length === 2 &&
+        pair.every(Number.isSafeInteger),
+    )
+  )
+    throw new TypeError("Expected snippet offset pairs");
+  return value;
 }
 
 export function match(column: Field, value: string | Field) {
@@ -176,7 +194,7 @@ export function expand(
           return column + " = " + literal;
         });
   const clause = filters.length ? " WHERE " + filters.join(" AND ") : "";
-  return sql`(SELECT pdb.expand(${text}, ${syntax(identifier(rule))}) FROM ${syntax(identifier(table) + clause)})`;
+  return sql`(SELECT pdb.expand(${text}, ${syntax(identifier(rule))}) FROM ${syntax(tableName(table) + clause)})`;
 }
 
 export function phrase(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
@@ -231,13 +249,27 @@ const rangeTypes: Record<string, string> = {
 } as const;
 export function rangeTerm(
   column: Field,
-  value: string | number | bigint | Date,
+  value: number | bigint | Date | Field,
+): SQL<"pg/bool@1">;
+export function rangeTerm(
+  column: Field,
+  value: string | Field,
+  relation: RangeTermRelation,
+): SQL<"pg/bool@1">;
+export function rangeTerm(
+  column: Field,
+  value: string | number | bigint | Date | Field,
   relation?: RangeTermRelation,
 ) {
   const type = columnType(column);
   if (!type || !Object.hasOwn(rangeTypes, type))
     throw new Error("Unsupported range type");
-  const input = value instanceof Date ? value.toISOString() : value;
+  const input =
+    value instanceof Date
+      ? value.toISOString()
+      : typeof value === "object"
+        ? sql`(${value})`
+        : value;
   return relation === undefined
     ? predicate`${column} @@@ pdb.range_term(${input}::${syntax(rangeTypes[type])})`
     : predicate`${column} @@@ pdb.range_term(${input}::${syntax(type)}, ${relation})`;
@@ -383,6 +415,11 @@ export function moreLikeThisId(
   const types: Record<string, string> = {
     "pg/int4@1": "int4",
     "pg/int8@1": "int8",
+    "pg/int8number@1": "int8",
+    "pg/varchar@1": "varchar",
+    "sql/text@1": "text",
+    "sql/char@1": "bpchar",
+    "pg/char@1": "bpchar",
     "pg/text@1": "text",
     "sql/varchar@1": "varchar",
     "pg/uuid@1": "uuid",
@@ -495,6 +532,18 @@ function renderStringArray(values: string[]): SQL {
   return sql`ARRAY[${join(values)}]::text[]`;
 }
 
+/** Prisma raw columns are read as text. Validate before exposing the vector. */
+export function vectorValues(value: unknown): number[] {
+  const values = typeof value === "string" ? JSON.parse(value) : value;
+  if (
+    !Array.isArray(values) ||
+    !values.length ||
+    !values.every(Number.isFinite)
+  )
+    throw new TypeError("Expected a non-empty vector of finite numbers");
+  return values;
+}
+
 function vector(
   field: Field,
   value: readonly number[] | Field,
@@ -503,9 +552,7 @@ function vector(
     : "pdb.vector",
 ) {
   if ("buildAst" in value) return value;
-  if (!value.length || !value.every(Number.isFinite))
-    throw new Error("Invalid vector");
-  return sql`${JSON.stringify(value)}::${syntax(kind === "vector" ? "vector" : "pdb.vector")}`;
+  return sql`${JSON.stringify(vectorValues(value))}::${syntax(kind === "vector" ? "vector" : "pdb.vector")}`;
 }
 
 export function cosineDistance(
