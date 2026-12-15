@@ -1,5 +1,10 @@
 import { SqlExpression } from "@prisma/orm-family-sql/contract/sql-expression";
-import { ExpressionImpl } from "@prisma/orm-family-sql/relational-core/expression";
+import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
+import {
+  ExpressionImpl,
+  type TraitExpression,
+  type Expression,
+} from "@prisma/orm-family-sql/relational-core/expression";
 import {
   type Field,
   type SQL,
@@ -9,7 +14,6 @@ import {
   predicate,
   json,
   scoreExpr,
-  distance,
   syntax,
   identifier,
   tableName,
@@ -19,6 +23,16 @@ import {
   namedArgs,
 } from "./sql.ts";
 import { type Tokenizer, renderTokenizer } from "./tokenizer.ts";
+
+type TextField = Extract<
+  TraitExpression<readonly ["textual"], boolean, CodecTypes>,
+  Field
+>;
+type VectorField = Expression<{
+  codecId: "paradedb/vector@1" | "paradedb/pgvector@1";
+  nullable: boolean;
+  many?: never;
+}>;
 
 type SearchValue = string | string[] | Field;
 
@@ -60,7 +74,7 @@ export function tokenize(
   return sql`${renderSearchValue(value)}::${syntax(renderTokenizer(tokenizer))}`;
 }
 
-export function alias(column: Field, alias: string): SQL {
+export function alias(column: Field, alias: string): SQL<"pg/text@1"> {
   return sql`((${column})::pdb.alias(${syntax(quote(alias))}))`;
 }
 
@@ -129,15 +143,21 @@ export function snippetPositions(
   );
 }
 
-export function match(column: Field, value: string | Field) {
+export function match(column: TextField, value: string | Field) {
   return predicate`${column} @@@ ${value}`;
 }
 
-export function matchAll(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
+export function matchAll(
+  column: TextField,
+  value: SearchValue,
+): SQL<"pg/bool@1"> {
   return predicate`${column} &&& ${renderSearchValue(value)}`;
 }
 
-export function matchAny(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
+export function matchAny(
+  column: TextField,
+  value: SearchValue,
+): SQL<"pg/bool@1"> {
   return predicate`${column} ||| ${renderSearchValue(value)}`;
 }
 
@@ -167,12 +187,15 @@ export function expand(
   return sql`(SELECT pdb.expand(${text}, ${syntax(identifier(rule))}) FROM ${syntax(tableName(table) + clause)})`;
 }
 
-export function phrase(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
+export function phrase(
+  column: TextField,
+  value: SearchValue,
+): SQL<"pg/bool@1"> {
   return predicate`${column} ### ${renderSearchValue(value)}`;
 }
 
 export function phrasePrefix(
-  column: Field,
+  column: TextField,
   phrases: string[],
   maxExpansions?: number,
 ): SQL<"pg/bool@1"> {
@@ -187,7 +210,7 @@ export type RegexPhraseOptions = {
 };
 
 export function regexPhrase(
-  column: Field,
+  column: TextField,
   phrases: string[],
   options: RegexPhraseOptions = {},
 ): SQL<"pg/bool@1"> {
@@ -206,7 +229,7 @@ export function term(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
 }
 
 export function regex(
-  column: Field,
+  column: TextField,
   pattern: string,
   options: { boost?: number } = {},
 ): SQL<"pg/bool@1"> {
@@ -511,26 +534,48 @@ function vector(
   return sql`${JSON.stringify(value)}::${syntax(kind === "vector" ? "vector" : "pdb.vector")}`;
 }
 
-export function cosineDistance(
-  field: Field,
-  value: readonly number[] | Field,
+function distance<
+  L extends VectorField,
+  R extends readonly number[] | VectorField,
+>(
+  field: L,
+  value: R,
+  operator: "<=>" | "<->" | "<#>",
   kind?: "pdb.vector" | "vector",
 ) {
-  return distance`${field} <=> ${vector(field, value, kind)}`;
+  const nullable =
+    field.returnType.nullable ||
+    ("buildAst" in value && value.returnType.nullable);
+  type Nullable = true extends
+    | L["returnType"]["nullable"]
+    | (R extends VectorField ? R["returnType"]["nullable"] : false)
+    ? true
+    : false;
+  return raw`${field} ${syntax(operator)} ${vector(field, value, kind)}`.returns(
+    {
+      codecId: "pg/float8@1",
+      nullable: nullable as Nullable,
+    },
+  );
 }
 
-export function l2Distance(
-  field: Field,
-  value: readonly number[] | Field,
-  kind?: "pdb.vector" | "vector",
-) {
-  return distance`${field} <-> ${vector(field, value, kind)}`;
+export function cosineDistance<
+  L extends VectorField,
+  R extends readonly number[] | VectorField,
+>(field: L, value: R, kind?: "pdb.vector" | "vector") {
+  return distance(field, value, "<=>", kind);
 }
 
-export function innerProduct(
-  field: Field,
-  value: readonly number[] | Field,
-  kind?: "pdb.vector" | "vector",
-) {
-  return distance`${field} <#> ${vector(field, value, kind)}`;
+export function l2Distance<
+  L extends VectorField,
+  R extends readonly number[] | VectorField,
+>(field: L, value: R, kind?: "pdb.vector" | "vector") {
+  return distance(field, value, "<->", kind);
+}
+
+export function innerProduct<
+  L extends VectorField,
+  R extends readonly number[] | VectorField,
+>(field: L, value: R, kind?: "pdb.vector" | "vector") {
+  return distance(field, value, "<#>", kind);
 }

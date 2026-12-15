@@ -45,7 +45,7 @@ export const contract = defineContract(
         latest_available_time: field.column(timeStringColumn()),
         weight_range: field.column(rawColumn(sql`int4range`)),
         features: field.column(vector({ dimensions: 8 })).column("embedding"),
-        pg_embedding: field.column(pgvector({ dimensions: 3 })),
+        pg_embedding: field.column(pgvector({ dimensions: 3 })).optional(),
       },
     });
     return {
