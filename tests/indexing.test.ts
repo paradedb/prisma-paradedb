@@ -75,6 +75,18 @@ describe("ParadeDB indexing helpers", () => {
       assert.equal(tokenizer.renderTokenizer(value), expected);
   });
 
+  it("quotes tokenizer arguments and options only in SQL", () => {
+    const value = tokenizer.regexPattern("a'b", { lowercase: false });
+    assert.equal(
+      tokenizer.renderTokenizer(value),
+      "pdb.regex_pattern('a''b','lowercase=false')",
+    );
+    assert.equal(
+      tokenizer.renderSearchTokenizer(value),
+      "regex_pattern(a'b,lowercase=false)",
+    );
+  });
+
   it("quotes identifiers", () => {
     assert.equal(
       indexing.createIndexSql(
