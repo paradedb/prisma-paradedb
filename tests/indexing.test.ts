@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { sql } from "@prisma/orm-postgres/contract-builder";
@@ -26,6 +27,47 @@ describe("ParadeDB indexing helpers", () => {
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
   });
 
+  it("resolves exact mapped names in the requested schema only", () => {
+    const indexes = [
+      { name: "search_idx", type: "paradedb" },
+      { name: "other", type: "btree" },
+    ];
+    const catalog = {
+      storage: {
+        namespaces: { shop: { entries: { table: { items: { indexes } } } } },
+      },
+    };
+    assert.equal(
+      indexing.indexName(catalog, "items", "search_idx", "shop"),
+      "search_idx",
+    );
+    assert.throws(
+      () => indexing.indexName(catalog, "items", "search_idx"),
+      /No ParadeDB index/,
+    );
+    assert.throws(
+      () => indexing.indexName(catalog, "items", "other", "shop"),
+      /No ParadeDB index/,
+    );
+  });
+
+  it("rejects ambiguous logical names", () => {
+    const indexes = ["a", "b"].map((name) => ({
+      name,
+      type: "paradedb",
+      prefix: "search",
+    }));
+    const catalog = {
+      storage: {
+        namespaces: { public: { entries: { table: { items: { indexes } } } } },
+      },
+    };
+    assert.throws(
+      () => indexing.indexName(catalog, "items", "search"),
+      /Ambiguous/,
+    );
+  });
+
   it("applies the index with prisma db init", async (context) => {
     const { rows } = await client.query(
       "SELECT rolcreatedb OR rolsuper AS allowed FROM pg_roles WHERE rolname=current_user",
@@ -48,6 +90,22 @@ describe("ParadeDB indexing helpers", () => {
         options,
       );
       execFileSync("prisma", ["db", "verify"], options);
+      const physicalName = indexing.indexName(
+        contract,
+        "mock_items",
+        "mock_items_search_idx",
+      );
+      const database = new pg.Client({ connectionString: url.href });
+      await database.connect();
+      try {
+        const { rows } = await database.query(
+          "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mock_items' AND indexname = $1",
+          [physicalName],
+        );
+        assert.deepStrictEqual(rows, [{ indexname: physicalName }]);
+      } finally {
+        await database.end();
+      }
     } finally {
       await client.query(`DROP DATABASE ${name} WITH (FORCE)`);
     }
