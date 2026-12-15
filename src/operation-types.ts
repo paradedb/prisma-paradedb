@@ -9,7 +9,7 @@ const text = { traits: ["textual"] } as const;
 // Integer, UUID and text keys share Prisma's order trait.
 const key = { traits: ["order"] } as const;
 
-export const operations = {
+const fieldOperations = {
   paradeDbMatch: { self: text, impl: search.match },
   paradeDbMatchAny: { self: text, impl: search.matchAny },
   paradeDbMatchAll: { self: text, impl: search.matchAll },
@@ -37,20 +37,31 @@ export const operations = {
   paradeDbAll: { self: key, impl: search.all },
 } as const;
 
+// One function works for both vector codecs. Preserve the generic operands
+// so nullable columns keep their result types in the SQL builder.
+const vectorOperations = {
+  paradeDbCosineDistance: { impl: search.cosineDistance },
+  paradeDbL2Distance: { impl: search.l2Distance },
+  paradeDbInnerProduct: { impl: search.innerProduct },
+} as const;
+
+export const operations = { ...fieldOperations, ...vectorOperations };
+
 // Prisma binds each method to the contract's codec map when emitting its types.
-export type QueryOperationTypes<CT extends CodecTypesBase> = {
-  [K in keyof typeof operations]: {
-    readonly self: (typeof operations)[K]["self"];
-    readonly impl: (
-      self: TraitExpression<
-        (typeof operations)[K]["self"]["traits"],
-        boolean,
-        CT
-      >,
-      ...args: Tail<Parameters<(typeof operations)[K]["impl"]>>
-    ) => ReturnType<(typeof operations)[K]["impl"]>;
+export type QueryOperationTypes<CT extends CodecTypesBase> =
+  typeof vectorOperations & {
+    [K in keyof typeof fieldOperations]: {
+      readonly self: (typeof fieldOperations)[K]["self"];
+      readonly impl: (
+        self: TraitExpression<
+          (typeof fieldOperations)[K]["self"]["traits"],
+          boolean,
+          CT
+        >,
+        ...args: Tail<Parameters<(typeof fieldOperations)[K]["impl"]>>
+      ) => ReturnType<(typeof fieldOperations)[K]["impl"]>;
+    };
   };
-};
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest]
   ? Rest
   : never;
