@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+### Added
+
+- Pass the Prisma client directly to diagnostics helpers, for example `await diagnostics.verifyIndex(db, indexName)`. Calls without a client still return a query builder.
+
 ## [0.2.0] - 2026-12-15
 
 ### Added

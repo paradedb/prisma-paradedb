@@ -51,7 +51,7 @@ pnpm add \
   "${TARBALL}"
 
 cat >consumer.ts <<'EOF_TS'
-import { search } from "@paradedb/prisma-paradedb";
+import { diagnostics, search } from "@paradedb/prisma-paradedb";
 import runtime from "@paradedb/prisma-paradedb/runtime";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
@@ -59,6 +59,14 @@ import type { Contract } from "./contract.d.ts";
 import json from "./contract.json" with { type: "json" };
 
 const db = postgres({contract: contractFromJson<Contract>(json), extensions: [runtime]});
+// Check both overloads against the installed client without opening a connection.
+const verify = (index: string): Promise<diagnostics.VerifyIndexResult[]> =>
+  diagnostics.verifyIndex(db, index);
+const check = diagnostics.verifyIndex("search_idx").build(db.raw.sql);
+if (db.toSql(check).params[0] !== "search_idx") {
+  throw new Error("Expected a bound index name");
+}
+
 const plan = db.sql.public.mock_items
   .select("score", (f, fn) => fn.paradeDbScore(f.id))
   .where(f => search.matchAll(f.description, "running shoes"))
