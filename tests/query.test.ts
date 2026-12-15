@@ -540,6 +540,54 @@ describe("vector search", () => {
     assert.equal(row.both, null);
   });
 
+  it("projects and orders by registered vector operations", async () => {
+    const plan = ids
+      .select((f, fn) => ({
+        cosine: fn.paradeDbCosineDistance(f.embedding, vector),
+        l2: fn.paradeDbL2Distance(f.embedding, vector),
+        inner: fn.paradeDbInnerProduct(f.embedding, vector),
+      }))
+      .orderBy((f, fn) => fn.paradeDbCosineDistance(f.embedding, vector))
+      .limit(5)
+      .build();
+    const expected = ids
+      .select((f) => ({
+        cosine: search.cosineDistance(f.embedding, vector),
+        l2: search.l2Distance(f.embedding, vector),
+        inner: search.innerProduct(f.embedding, vector),
+      }))
+      .orderBy((f) => search.cosineDistance(f.embedding, vector))
+      .limit(5)
+      .build();
+    assert.deepStrictEqual(db.toSql(plan), db.toSql(expected));
+    const rows = await db.query(plan);
+    assert.equal(rows.length, 5);
+    assert.ok(
+      rows.every(
+        (row) =>
+          Number.isFinite(row.cosine) &&
+          Number.isFinite(row.l2) &&
+          Number.isFinite(row.inner),
+      ),
+    );
+  });
+
+  it("keeps the vector column type in registered functions", async () => {
+    const plan = ids
+      .select("distance", (f, fn) => {
+        // @ts-expect-error The function requires a vector column.
+        fn.paradeDbL2Distance(f.rating, [1, 0, 0]);
+        return fn.paradeDbCosineDistance(f.pg_embedding, [1, 0, 0]);
+      })
+      .where((f, fn) => fn.eq(f.id, 2))
+      .build();
+    assert.match(db.toSql(plan).sql, /::vector\b/);
+    const [row] = await db.query(plan);
+    // @ts-expect-error A nullable pgvector field can return null.
+    const distance: number = row.distance;
+    assert.equal(distance, null);
+  });
+
   it("reads and writes pgvector alongside native vectors", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
     await item.update({ pg_embedding: [0, 1, 0] });
