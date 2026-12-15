@@ -42,6 +42,7 @@ const fieldOperations = {
 const vectorOperations = {
   paradeDbCosineDistance: { impl: search.cosineDistance },
   paradeDbL2Distance: { impl: search.l2Distance },
+  /** Returns the negative inner product (`<#>`). Sort ascending for the largest inner products first. */
   paradeDbInnerProduct: { impl: search.innerProduct },
 } as const;
 

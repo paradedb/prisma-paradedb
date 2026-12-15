@@ -573,6 +573,10 @@ export function l2Distance<
   return distance(field, value, "<->", kind);
 }
 
+/**
+ * Returns the negative inner product (`<#>`) for both `pdb.vector` and pgvector.
+ * Sort ascending to rank the largest inner products first.
+ */
 export function innerProduct<
   L extends VectorField,
   R extends readonly number[] | VectorField,
