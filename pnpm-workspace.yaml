@@ -1,4 +1,5 @@
 overrides:
+  "@mapbox/node-pre-gyp>tar": "8.1.8"
   esbuild@>=0.17.0 <0.28.1: ">=0.28.1"
 
 # pnpm 11 hard-fails (ERR_PNPM_IGNORED_BUILDS) on unapproved build scripts;
