@@ -36,7 +36,7 @@ fi
 
 # The published tarball must carry the build output and its type declarations.
 for entry in package/dist/index.js package/dist/index.d.ts; do
-  if ! tar -tzf "${TARBALL}" | grep -Fxq "${entry}"; then
+  if ! tar -tzf "${TARBALL}" | grep -Fx "${entry}" >/dev/null; then
     echo "❌ ${entry} missing from the packed tarball" >&2
     exit 1
   fi
