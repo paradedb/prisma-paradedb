@@ -47,8 +47,6 @@ The official [Prisma](https://www.prisma.io/) integration for ParadeDB. Get star
 | PostgreSQL           | 15+       |
 | ParadeDB / pg_search | 0.28.1+   |
 
-Due to a [Prisma introspection bug](https://github.com/prisma/orm/pull/31449), version 0.3.0 cannot be loaded alongside Prisma's pgvector extension. You can still use existing pgvector columns with `indexing.pgvector({ dimensions: 8 })`.
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, running tests, linting, and the PR workflow.
