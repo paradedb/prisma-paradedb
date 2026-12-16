@@ -15,16 +15,17 @@ import {
   postgresDriver,
   sql,
 } from "@prisma/orm-postgres/contract-builder";
-import { simple } from "../src/tokenizer.ts";
-import {
+import { indexing, tokenizer } from "../src/index.ts";
+import paradedb from "../src/pack.ts";
+
+const {
   vector,
   pgvector,
   indexOptions,
   indexExpression,
   paradedbField,
   vectorField,
-} from "../src/indexing.ts";
-import paradedb from "../src/pack.ts";
+} = indexing;
 
 export const contract = defineContract(
   {
@@ -59,7 +60,7 @@ export const contract = defineContract(
               options: indexOptions({ targetSegmentCount: 1 }),
               expression: indexExpression(
                 cols.id,
-                paradedbField(cols.description, simple()),
+                paradedbField(cols.description, tokenizer.simple()),
                 cols.category,
                 cols.rating,
                 cols.inStock,
