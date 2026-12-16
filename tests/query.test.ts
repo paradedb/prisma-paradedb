@@ -24,7 +24,7 @@ before(async () => {
     "Use a test database without mock_items",
   );
   await client.query(`
-    CALL paradedb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
+    CALL pdb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
     ALTER TABLE mock_items ADD COLUMN pg_embedding vector(3);
     CREATE INDEX mock_items_search_idx ON mock_items USING paradedb
     (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding pdb.vector_l2_ops);

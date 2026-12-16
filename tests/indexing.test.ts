@@ -197,7 +197,7 @@ describe("ParadeDB indexing helpers", () => {
     const ddl = indexing.createIndexSql("vectors", "vectors_idx", fields, {
       trainingSampleRatio: 0.01,
       targetLeafSize: 32,
-      partitionBy: ["id"],
+      partitionBy: ["embedding"],
       targetSegmentCount: 8,
       quantization: 0,
       layerSizes: "0",
@@ -205,6 +205,7 @@ describe("ParadeDB indexing helpers", () => {
       mutableSegmentRows: 0,
     });
     assert.match(ddl, /pdb\.vector_l2_ops/);
+    assert.match(ddl, /partition_by='embedding'/);
     assert.match(ddl, /quantization='0'.*mutable_segment_rows=0/);
     await client.query(
       "CREATE TEMP TABLE vectors(id int primary key, embedding pdb.vector(8))",
