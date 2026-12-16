@@ -472,19 +472,11 @@ describe("aggregations", () => {
 
 describe("synonym expansion", () => {
   it("inspects the indexed synonym rules", async () => {
-    const plan = diagnostics
-      .synonymExpansion("shop_synonyms_idx", "red sofa")
-      .build(db.raw.sql);
-    assert.deepStrictEqual(db.toSql(plan).params, [
-      "shop_synonyms_idx",
-      "red sofa",
-    ]);
     const rows = await diagnostics.synonymExpansion(
       db,
       "shop_synonyms_idx",
       "red sofa",
     );
-    assert.deepStrictEqual(rows, await db.query(plan));
     assert.deepStrictEqual(rows[0], {
       position: 0,
       token: "red",

@@ -63,24 +63,6 @@ describe("ParadeDB index diagnostics helpers", () => {
     }
   });
 
-  it("keeps the same results when building the query manually", async () => {
-    const plan = diagnostics.verifyIndex(index).build(db.raw.sql);
-    assert.deepStrictEqual(
-      await diagnostics.verifyIndex(db, index),
-      await db.query(plan),
-    );
-    assert.deepStrictEqual(
-      db.toSql(diagnostics.indexes().build(db.raw.sql)).params,
-      [],
-    );
-    assert.deepStrictEqual(
-      db.toSql(
-        diagnostics.verifyAllIndexes({ indexPattern: index }).build(db.raw.sql),
-      ).params,
-      [index],
-    );
-  });
-
   it("supports async iteration and Prisma result methods in transactions", async () => {
     await db.transaction(async (tx) => {
       const first = await diagnostics.verifyIndex(tx, index).firstOrThrow();

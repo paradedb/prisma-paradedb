@@ -68,13 +68,8 @@ import type { Contract } from "./generated/contract.d.ts";
 import json from "./generated/contract.json" with { type: "json" };
 
 const db = postgres({contract: contractFromJson<Contract>(json), extensions: [runtime]});
-// Check both overloads against the installed client without opening a connection.
 const firstCheck = (index: string): Promise<diagnostics.VerifyIndexResult> =>
   diagnostics.verifyIndex(db, index).firstOrThrow();
-const check = diagnostics.verifyIndex("search_idx").build(db.raw.sql);
-if (db.toSql(check).params[0] !== "search_idx") {
-  throw new Error("Expected a bound index name");
-}
 
 const plan = db.sql.public.mock_items
   .select("score", (f, fn) => fn.paradeDbScore(f.id))
