@@ -24,10 +24,10 @@ before(async () => {
     "Use a test database without mock_items",
   );
   await client.query(`
-    CALL paradedb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
-    ALTER TABLE mock_items ALTER COLUMN embedding TYPE vector(8) USING embedding::text::vector(8);
+    CALL pdb.create_paradedb_test_table(schema_name=>'public',table_name=>'mock_items');
+    ALTER TABLE mock_items ADD COLUMN pg_embedding vector(3);
     CREATE INDEX mock_items_search_idx ON mock_items USING paradedb
-    (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding vector_l2_ops);
+    (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding pdb.vector_l2_ops);
     CREATE TABLE shop_synonyms(set_name text,rule pdb.synonym_rule);
     INSERT INTO shop_synonyms VALUES ('shop','sofa, couch, divan');
     CREATE INDEX shop_synonyms_idx ON shop_synonyms USING paradedb (rule) WHERE set_name='shop';
@@ -110,6 +110,32 @@ describe("ParadeDB query language", () => {
     assert.throws(() => search.slop("x", -1), RangeError);
   });
 
+  it("keeps transposition cost in the third fuzzy argument", () => {
+    const term = search.fuzzy("abcd", 1, undefined, true);
+    const query = db.toSql(
+      ids.where((f) => search.matchAll(f.description, term)).build(),
+    );
+    assert.ok(query.sql.includes("::pdb.fuzzy(1, f, t)"));
+  });
+
+  it("binds large term arrays without nesting the query", () => {
+    const terms = Array<string>(5000).fill("shoe");
+    const plan = ids.where((f) => search.term(f.description, terms)).build();
+    assert.deepStrictEqual(db.toSql(plan).params, terms);
+  });
+
+  it("rejects repeated aggregate filters", () => {
+    assert.throws(
+      () =>
+        ids
+          .select("total", (f) =>
+            search.agg({}).filter(search.all(f.id)).filter(search.all(f.id)),
+          )
+          .build(),
+      /single aggregate filter/,
+    );
+  });
+
   it("combines fuzzy search and boost", async () => {
     const rows = await matches((f, fn) =>
       fn.paradeDbMatch(
@@ -126,6 +152,25 @@ describe("ParadeDB query language", () => {
         search.phrase(f.description, search.slop("sleek shoes", 1)),
       ),
       [3],
+    );
+  });
+
+  it("boosts the regex query and keeps its pattern bound", async () => {
+    const scored = ids.select("score", (f) => search.score(f.id));
+    const plain = scored
+      .where((f) => search.regex(f.description, "key.*"))
+      .build();
+    const boosted = scored
+      .where((f, fn) => fn.paradeDbRegex(f.description, "key.*", { boost: 2 }))
+      .build();
+    const { sql, params } = db.toSql(boosted);
+    assert.match(sql, /@@@ pdb\.regex\(\$1\)::pdb\.boost\(2\)/);
+    assert.deepStrictEqual(params, ["key.*"]);
+    const rows = await db.query(plain);
+    assert.ok(rows.length > 0 && rows[0].score > 0);
+    assert.deepStrictEqual(
+      await db.query(boosted),
+      rows.map(({ id, score }) => ({ id, score: score * 2 })),
     );
   });
 
@@ -417,7 +462,12 @@ describe("synonym expansion", () => {
       "shop_synonyms_idx",
       "red sofa",
     ]);
-    const rows = await db.query(plan);
+    const rows = await diagnostics.synonymExpansion(
+      db,
+      "shop_synonyms_idx",
+      "red sofa",
+    );
+    assert.deepStrictEqual(rows, await db.query(plan));
     assert.deepStrictEqual(rows[0], {
       position: 0,
       token: "red",
@@ -469,6 +519,95 @@ describe("vector search", () => {
     });
   }
 
+  it("checks column types and preserves distance nullability", async () => {
+    const plan = ids
+      .select((f) => {
+        // @ts-expect-error Numeric columns are not vectors.
+        search.cosineDistance(f.rating, vector);
+        // @ts-expect-error Both vector operands must be vectors.
+        search.l2Distance(f.embedding, f.rating);
+        // @ts-expect-error Numeric columns are not text.
+        search.matchAny(f.rating, "running");
+        return {
+          required: search.cosineDistance(f.embedding, vector),
+          optional: search.l2Distance(f.pg_embedding, [1, 0, 0]),
+          both: search.innerProduct(f.pg_embedding, f.pg_embedding),
+        };
+      })
+      .where((f, fn) => fn.eq(f.id, 2))
+      .build();
+    const [row] = await db.query(plan);
+    const required: number = row.required;
+    assert.ok(Number.isFinite(required));
+    // @ts-expect-error Nullable embeddings can produce null distances.
+    const optional: number = row.optional;
+    assert.equal(optional, null);
+    assert.equal(row.both, null);
+  });
+
+  it("projects and orders by registered vector operations", async () => {
+    const plan = ids
+      .select((f, fn) => ({
+        cosine: fn.paradeDbCosineDistance(f.embedding, vector),
+        l2: fn.paradeDbL2Distance(f.embedding, vector),
+        inner: fn.paradeDbInnerProduct(f.embedding, vector),
+      }))
+      .orderBy((f, fn) => fn.paradeDbCosineDistance(f.embedding, vector))
+      .limit(5)
+      .build();
+    const expected = ids
+      .select((f) => ({
+        cosine: search.cosineDistance(f.embedding, vector),
+        l2: search.l2Distance(f.embedding, vector),
+        inner: search.innerProduct(f.embedding, vector),
+      }))
+      .orderBy((f) => search.cosineDistance(f.embedding, vector))
+      .limit(5)
+      .build();
+    assert.deepStrictEqual(db.toSql(plan), db.toSql(expected));
+    const rows = await db.query(plan);
+    assert.equal(rows.length, 5);
+    assert.ok(
+      rows.every(
+        (row) =>
+          Number.isFinite(row.cosine) &&
+          Number.isFinite(row.l2) &&
+          Number.isFinite(row.inner),
+      ),
+    );
+  });
+
+  it("keeps the vector column type in registered functions", async () => {
+    const plan = ids
+      .select("distance", (f, fn) => {
+        // @ts-expect-error The function requires a vector column.
+        fn.paradeDbL2Distance(f.rating, [1, 0, 0]);
+        return fn.paradeDbCosineDistance(f.pg_embedding, [1, 0, 0]);
+      })
+      .where((f, fn) => fn.eq(f.id, 2))
+      .build();
+    assert.match(db.toSql(plan).sql, /::vector\b/);
+    const [row] = await db.query(plan);
+    // @ts-expect-error A nullable pgvector field can return null.
+    const distance: number = row.distance;
+    assert.equal(distance, null);
+  });
+
+  it("reads and writes pgvector alongside native vectors", async () => {
+    const item = db.orm.public.Item.where({ id: 1 });
+    await item.update({ pg_embedding: [0, 1, 0] });
+    const [row] = await item.all();
+    assert.deepStrictEqual(row.pg_embedding, [0, 1, 0]);
+    const embedding = row.pg_embedding;
+    assert.ok(embedding);
+    const plan = ids
+      .select("distance", (f) => search.l2Distance(f.pg_embedding, embedding))
+      .where((f, fn) => fn.eq(f.id, 1))
+      .build();
+    assert.match(db.toSql(plan).sql, /::vector\b/);
+    assert.equal((await db.query(plan))[0].distance, 0);
+  });
+
   it("uses a vector read through the ORM in a distance query", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
     await item.update({ features: vector });
@@ -487,12 +626,8 @@ describe("vector search", () => {
 
   it("reads vector configuration and segment metadata", async () => {
     const index = "mock_items_search_idx";
-    const [config] = await db.query(
-      diagnostics.vectorConfig(index, "embedding").build(db.raw.sql),
-    );
-    const [segment] = await db.query(
-      diagnostics.vectorInfo(index, "embedding").build(db.raw.sql),
-    );
+    const [config] = await diagnostics.vectorConfig(db, index, "embedding");
+    const [segment] = await diagnostics.vectorInfo(db, index, "embedding");
     assert.equal(segment.vector_field, "embedding");
     assert.equal(segment.quantized, config.quantized);
   });
@@ -504,5 +639,79 @@ describe("vector search", () => {
       .limit(2)
       .build();
     assert.deepStrictEqual(await db.query(plan), [{ id: 3 }]);
+  });
+});
+
+describe("Prisma collection methods", () => {
+  const items = db.orm.public.Item;
+  it("ranks whole rows with and without a primary key", async () => {
+    await client.query(`
+      CREATE TABLE documents (heading text, body text);
+      INSERT INTO documents VALUES ('first', 'shoes shoes shoes'), ('shoes', 'second'), ('other', 'third');
+      CREATE INDEX documents_search ON documents USING paradedb (heading, body);
+    `);
+    try {
+      for (const keyed of [false, true]) {
+        if (keyed)
+          await client.query(
+            "ALTER TABLE documents ADD COLUMN id serial PRIMARY KEY",
+          );
+        const rows = await db.orm.public.Document.select("title")
+          .using.documents_search("shoes")
+          .all();
+        const expected = await client.query(`
+          SELECT heading AS title FROM documents
+          WHERE documents @@@ pdb.parse('shoes')
+          ORDER BY pdb.score(documents) DESC
+        `);
+        assert.equal(rows.length, 2);
+        assert.deepStrictEqual(rows, expected.rows);
+      }
+    } finally {
+      await client.query("DROP TABLE documents");
+    }
+  });
+
+  it("searches by logical index name and ranks matches", async () => {
+    const rows = await items.using
+      .mock_items_search_idx("running shoes")
+      .limit(5)
+      .all();
+    assert.equal(rows[0].id, 3);
+    const filtered = await items
+      .where({ id: 3 })
+      .select("id")
+      .using.mock_items_search_idx("description:running")
+      .all();
+    assert.deepStrictEqual(filtered, [{ id: 3 }]);
+    const absent = await items.using
+      .mock_items_search_idx("nonexistentterm")
+      .all();
+    assert.deepStrictEqual(absent, []);
+  });
+
+  it("uses model names and skips null pgvector embeddings", async () => {
+    const model = items.select("id");
+    await items.where({ id: 2 }).update({ pg_embedding: [1, 0, 0] });
+    await items.where({ id: 3 }).update({ pg_embedding: [0, 1, 0] });
+    const rows = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0, 0])
+      .all();
+    assert.deepStrictEqual(rows, [{ id: 2 }, { id: 3 }]);
+    const exact = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0, 0], 0)
+      .all();
+    assert.deepStrictEqual(exact, [{ id: 2 }]);
+  });
+
+  it("orders by cosine distance on a mapped field", async () => {
+    const [row] = await items.where({ id: 3 }).all();
+    const near = await items.using
+      .features_nearest(row.features, 0.001)
+      .limit(3)
+      .all();
+    assert.ok(near.some((item) => item.id === 3));
   });
 });

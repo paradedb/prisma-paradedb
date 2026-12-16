@@ -24,7 +24,7 @@ type VectorKind = "pdb.vector" | "vector";
 type VectorOptions = { dimensions: number };
 type VectorColumn = {
   codecId: "paradedb/vector@1" | "paradedb/pgvector@1";
-  typeParams: { sql: string };
+  typeParams: { sql: string; dimensions?: number };
 };
 
 function vectorColumn(
@@ -35,11 +35,13 @@ function vectorColumn(
     throw new RangeError("Vector dimensions must be a positive integer");
   return {
     codecId: kind === "vector" ? "paradedb/pgvector@1" : "paradedb/vector@1",
-    typeParams: { sql: `${kind}(${dimensions})` },
+    typeParams: {
+      sql: `${kind}(${dimensions})`,
+      ...(kind === "pdb.vector" ? { dimensions } : {}),
+    },
   };
 }
 
-// Prisma 8 RC drops the schema qualifier during verification. Create native columns in SQL.
 export function vector(config: VectorOptions): VectorColumn {
   return vectorColumn("pdb.vector", config);
 }
@@ -143,7 +145,7 @@ export function vectorField(
 ): SqlExpression;
 export function vectorField(
   column: string | ColumnRef,
-  metric: VectorMetric = "l2",
+  metric: VectorMetric = "cosine",
   type?: VectorType,
 ) {
   if (!["l2", "cosine", "ip"].includes(metric))
@@ -198,6 +200,49 @@ export function indexExpression(
         )
         .join(", "),
   };
+}
+
+type ContractIndex = {
+  readonly name: string;
+  readonly prefix?: string;
+  readonly type?: string;
+};
+
+type IndexContract = {
+  readonly storage: {
+    readonly namespaces: Record<
+      string,
+      {
+        readonly entries: {
+          readonly table?: Record<
+            string,
+            { readonly indexes?: readonly ContractIndex[] }
+          >;
+        };
+      }
+    >;
+  };
+};
+
+/** Resolve a Prisma index name or exact map to its physical PostgreSQL name.
+ * Pass the emitted contract JSON and the database table name.
+ */
+export function indexName(
+  contract: IndexContract,
+  table: string,
+  name: string,
+  schema = "public",
+): string {
+  const tables = contract.storage.namespaces[schema]?.entries?.table;
+  const matches = tables?.[table]?.indexes?.filter(
+    (index) =>
+      index.type === "paradedb" && (index.prefix ?? index.name) === name,
+  );
+  if (!matches?.length)
+    throw new Error(`No ParadeDB index "${name}" on ${schema}.${table}`);
+  if (matches.length > 1)
+    throw new Error(`Ambiguous ParadeDB index "${name}" on ${schema}.${table}`);
+  return matches[0].name;
 }
 
 /** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */

@@ -17,6 +17,7 @@ import {
 } from "@prisma/orm-postgres/contract-builder";
 import { simple } from "../src/tokenizer.ts";
 import {
+  vector,
   pgvector,
   indexOptions,
   indexExpression,
@@ -43,9 +44,8 @@ export const contract = defineContract(
         last_updated_date: field.column(dateStringColumn),
         latest_available_time: field.column(timeStringColumn()),
         weight_range: field.column(rawColumn(sql`int4range`)),
-        // TODO: Use vector() and pdb.vector_l2_ops and drop the cast in query.test.ts
-        // once Prisma's reportedSqlType() preserves pdb.vector during db init verification.
-        features: field.column(pgvector({ dimensions: 8 })).column("embedding"),
+        features: field.column(vector({ dimensions: 8 })).column("embedding"),
+        pg_embedding: field.column(pgvector({ dimensions: 3 })).optional(),
       },
     });
     return {
@@ -69,6 +69,22 @@ export const contract = defineContract(
                 vectorField(cols.features),
               ),
               where: sql`id > 0`,
+            }),
+          ],
+        })),
+        Document: model("Document", {
+          fields: {
+            title: field.column(textColumn).column("heading"),
+            body: field.column(textColumn),
+          },
+        }).sql(({ cols, constraints }) => ({
+          table: "documents",
+          indexes: [
+            constraints.index({
+              name: "documents_search",
+              type: "paradedb",
+              options: indexOptions({ targetSegmentCount: 1 }),
+              expression: indexExpression(cols.title, cols.body),
             }),
           ],
         })),

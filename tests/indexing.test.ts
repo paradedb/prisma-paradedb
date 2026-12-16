@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { sql } from "@prisma/orm-postgres/contract-builder";
@@ -21,9 +22,50 @@ describe("ParadeDB indexing helpers", () => {
     assert.equal(idx.where, "id > 0");
     assert.match(
       idx.expression,
-      /"description".*::pdb.simple.*"in_stock".*"embedding" vector_l2_ops/,
+      /"description".*::pdb.simple.*"in_stock".*"embedding" pdb\.vector_cosine_ops/,
     );
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
+  });
+
+  it("resolves exact mapped names in the requested schema only", () => {
+    const indexes = [
+      { name: "search_idx", type: "paradedb" },
+      { name: "other", type: "btree" },
+    ];
+    const catalog = {
+      storage: {
+        namespaces: { shop: { entries: { table: { items: { indexes } } } } },
+      },
+    };
+    assert.equal(
+      indexing.indexName(catalog, "items", "search_idx", "shop"),
+      "search_idx",
+    );
+    assert.throws(
+      () => indexing.indexName(catalog, "items", "search_idx"),
+      /No ParadeDB index/,
+    );
+    assert.throws(
+      () => indexing.indexName(catalog, "items", "other", "shop"),
+      /No ParadeDB index/,
+    );
+  });
+
+  it("rejects ambiguous logical names", () => {
+    const indexes = ["a", "b"].map((name) => ({
+      name,
+      type: "paradedb",
+      prefix: "search",
+    }));
+    const catalog = {
+      storage: {
+        namespaces: { public: { entries: { table: { items: { indexes } } } } },
+      },
+    };
+    assert.throws(
+      () => indexing.indexName(catalog, "items", "search"),
+      /Ambiguous/,
+    );
   });
 
   it("applies the index with prisma db init", async (context) => {
@@ -48,6 +90,22 @@ describe("ParadeDB indexing helpers", () => {
         options,
       );
       execFileSync("prisma", ["db", "verify"], options);
+      const physicalName = indexing.indexName(
+        contract,
+        "mock_items",
+        "mock_items_search_idx",
+      );
+      const database = new pg.Client({ connectionString: url.href });
+      await database.connect();
+      try {
+        const { rows } = await database.query(
+          "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mock_items' AND indexname = $1",
+          [physicalName],
+        );
+        assert.deepStrictEqual(rows, [{ indexname: physicalName }]);
+      } finally {
+        await database.end();
+      }
     } finally {
       await client.query(`DROP DATABASE ${name} WITH (FORCE)`);
     }
@@ -134,18 +192,20 @@ describe("ParadeDB indexing helpers", () => {
   it("creates a vector index with build options", async () => {
     const fields = indexing.indexExpression(
       "id",
-      indexing.vectorField("embedding"),
+      indexing.vectorField("embedding", "l2"),
     );
     const ddl = indexing.createIndexSql("vectors", "vectors_idx", fields, {
       trainingSampleRatio: 0.01,
       targetLeafSize: 32,
-      partitionBy: ["id"],
+      partitionBy: ["embedding"],
       targetSegmentCount: 8,
       quantization: 0,
       layerSizes: "0",
       backgroundLayerSizes: "100MB, 1GB",
       mutableSegmentRows: 0,
     });
+    assert.match(ddl, /pdb\.vector_l2_ops/);
+    assert.match(ddl, /partition_by='embedding'/);
     assert.match(ddl, /quantization='0'.*mutable_segment_rows=0/);
     await client.query(
       "CREATE TEMP TABLE vectors(id int primary key, embedding pdb.vector(8))",
@@ -167,7 +227,7 @@ describe("ParadeDB indexing helpers", () => {
   });
 
   for (const makeColumn of [indexing.vector, indexing.pgvector]) {
-    it(`uses ParadeDB Top-K with ${makeColumn.name}`, async () => {
+    it(`uses ParadeDB Top-K by default with ${makeColumn.name}`, async () => {
       const column = makeColumn({ dimensions: 3 });
       const table = makeColumn.name + "_products";
       await client.query(
@@ -182,7 +242,7 @@ describe("ParadeDB indexing helpers", () => {
           table + "_idx",
           indexing.indexExpression(
             "id",
-            indexing.vectorField("embedding", "cosine", column),
+            indexing.vectorField("embedding", undefined, column),
           ),
         ),
       );

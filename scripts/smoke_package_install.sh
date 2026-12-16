@@ -51,7 +51,7 @@ pnpm add \
   "${TARBALL}"
 
 cat >consumer.ts <<'EOF_TS'
-import { search } from "@paradedb/prisma-paradedb";
+import { diagnostics, search } from "@paradedb/prisma-paradedb";
 import runtime from "@paradedb/prisma-paradedb/runtime";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
@@ -59,6 +59,14 @@ import type { Contract } from "./contract.d.ts";
 import json from "./contract.json" with { type: "json" };
 
 const db = postgres({contract: contractFromJson<Contract>(json), extensions: [runtime]});
+// Check both overloads against the installed client without opening a connection.
+const firstCheck = (index: string): Promise<diagnostics.VerifyIndexResult> =>
+  diagnostics.verifyIndex(db, index).firstOrThrow();
+const check = diagnostics.verifyIndex("search_idx").build(db.raw.sql);
+if (db.toSql(check).params[0] !== "search_idx") {
+  throw new Error("Expected a bound index name");
+}
+
 const plan = db.sql.public.mock_items
   .select("score", (f, fn) => fn.paradeDbScore(f.id))
   .where(f => search.matchAll(f.description, "running shoes"))
@@ -67,6 +75,15 @@ const { sql, params } = db.toSql(plan);
 if (!sql.includes("&&& $1") || params[0] !== "running shoes") {
   throw new Error(sql);
 }
+const items = db.orm.public.Item;
+items.using.mock_items_search_idx("running shoes").limit(5);
+items.using.features_nearest([1,2,3,4,5,6,7,8]).limit(1);
+// @ts-expect-error Use the model field name, not the mapped column.
+items.using.embedding_nearest;
+// @ts-expect-error Only vector fields get nearest methods.
+items.using.description_nearest;
+// @ts-expect-error Only declared ParadeDB indexes get search methods.
+items.using.unknown_index;
 EOF_TS
 
 "${ROOT_DIR}/node_modules/.bin/tsc" --module nodenext --resolveJsonModule --strict --skipLibCheck --noEmit consumer.ts

@@ -35,7 +35,6 @@ export const sql = tag("pg/text@1");
 export const predicate = tag("pg/bool@1");
 export const json = tag("pg/jsonb@1");
 export const scoreExpr = tag("pg/float4@1");
-export const distance = tag("pg/float8@1");
 
 // Only for validated syntax, never unescaped user input.
 export function syntax(text: string) {
@@ -44,10 +43,10 @@ export function syntax(text: string) {
 }
 
 export function join(values: readonly Value[]) {
-  return values.reduce<SQL>(
-    (result, v, i) => (i ? sql`${result}, ${v}` : sql`${v}`),
-    sql``,
-  );
+  // Keep the SQL expression flat even for thousands of bound terms.
+  const parts = Array<string>(values.length + 1).fill(", ");
+  parts[0] = parts[values.length] = "";
+  return sql(Object.assign(parts, { raw: parts }), ...values);
 }
 
 // PostgreSQL named arguments. Omit only undefined so false and zero survive.
