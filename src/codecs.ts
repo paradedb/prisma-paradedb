@@ -15,7 +15,7 @@ export const nativeVector = sqlDataType("paradedb/vector", {
   paramKeys: { dimensions: "required" },
   texts: [
     { text: "pdb.vector({dimensions})", written: true },
-    // TODO: Before releasing, upgrade @prisma/orm-target-postgres to 8.0.0-rc.29
+    // TODO: Before 0.4.0, upgrade @prisma/orm-target-postgres to 8.0.0-rc.29
     // and remove this fallback. Prisma rc.28 drops the schema during introspection,
     // so we claim vector(n) and conflict with Prisma's pgvector extension.
     // https://github.com/prisma/orm/pull/31449
