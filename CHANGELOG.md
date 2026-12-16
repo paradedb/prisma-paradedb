@@ -4,12 +4,9 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
-### Added
-
-- Pass the Prisma client directly to diagnostics helpers, for example `await diagnostics.verifyIndex(db, indexName)`. Calls without a client still return a query builder.
-
 ### Changed
 
+- **Breaking:** Diagnostics now take a Prisma client or transaction as their first argument, e.g. `await diagnostics.verifyIndex(db, indexName)`.
 - **Breaking:** Require ParadeDB / pg_search 0.28.1 or newer.
 - `vectorInfo`, `vectorConfig` and `vectorEstimatorInfo` now call the `pdb` functions instead of their deprecated `paradedb` equivalents.
 
