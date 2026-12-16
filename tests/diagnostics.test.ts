@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { diagnostics } from "../src/index.ts";
+import { diagnostics, indexing } from "../src/index.ts";
 import { client, connectionString, db } from "./db.ts";
 
 describe("ParadeDB index diagnostics helpers", () => {
@@ -35,22 +35,32 @@ describe("ParadeDB index diagnostics helpers", () => {
     );
   });
 
-  it("keeps the same results when building the query manually", async () => {
-    const plan = diagnostics.verifyIndex(index).build(db.raw.sql);
-    assert.deepStrictEqual(
-      await diagnostics.verifyIndex(db, index),
-      await db.query(plan),
-    );
-    assert.deepStrictEqual(
-      db.toSql(diagnostics.indexes().build(db.raw.sql)).params,
-      [],
-    );
-    assert.deepStrictEqual(
-      db.toSql(
-        diagnostics.verifyAllIndexes({ indexPattern: index }).build(db.raw.sql),
-      ).params,
-      [index],
-    );
+  it("targets the requested schema when index names overlap", async () => {
+    const schema = "Shop_" + process.pid;
+    const indexes = [{ name: index, type: "paradedb" }];
+    const catalog = {
+      storage: {
+        namespaces: {
+          [schema]: { entries: { table: { items: { indexes } } } },
+        },
+      },
+    };
+    await client.query(`CREATE SCHEMA "${schema}"`);
+    try {
+      await client.query(`
+        CREATE TABLE "${schema}".items (id int primary key, title text);
+        INSERT INTO "${schema}".items VALUES (1,'one'),(2,'two');
+        CREATE INDEX ${index} ON "${schema}".items USING paradedb (id,title);
+      `);
+      const name = indexing.qualifiedIndexName(catalog, "items", index, schema);
+      const segments = await diagnostics.indexSegments(db, name);
+      assert.equal(
+        segments.reduce((sum, row) => sum + row.num_docs, 0),
+        2,
+      );
+    } finally {
+      await client.query(`DROP SCHEMA "${schema}" CASCADE`);
+    }
   });
 
   it("supports async iteration and Prisma result methods in transactions", async () => {

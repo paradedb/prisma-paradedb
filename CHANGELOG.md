@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-15
+## [0.3.0] - 2026-12-16
 
 ### Added
 
@@ -12,10 +12,10 @@ All notable changes to this project will be documented in this file. The format 
 - Find nearest neighbors with `<field>_nearest` using L2 distance and an optional maximum distance.
 - Use `paradeDbL2Distance`, `paradeDbCosineDistance` and `paradeDbInnerProduct` in Prisma queries.
 - Resolve schema-qualified names for diagnostics with `indexing.qualifiedIndexName`.
-- Pass the Prisma client directly to diagnostics helpers, for example `await diagnostics.verifyIndex(db, indexName)`. Calls without a client still return a query builder.
 
 ### Changed
 
+- **Breaking:** Diagnostics now require a Prisma client or transaction as the first argument. Replace `await db.query(diagnostics.verifyIndex(indexName).build(db.raw.sql))` with `await diagnostics.verifyIndex(db, indexName)`.
 - **Breaking:** Require ParadeDB / pg_search 0.28.1 or newer.
 - `vectorInfo`, `vectorConfig` and `vectorEstimatorInfo` now call the `pdb` functions instead of their deprecated `paradedb` equivalents.
 
