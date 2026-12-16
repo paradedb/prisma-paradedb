@@ -22,7 +22,7 @@ describe("ParadeDB indexing helpers", () => {
     assert.equal(idx.where, "id > 0");
     assert.match(
       idx.expression,
-      /"description".*::pdb.simple.*"in_stock".*"embedding" pdb\.vector_cosine_ops/,
+      /"description".*::pdb.simple.*"in_stock".*"embedding" pdb\.vector_l2_ops/,
     );
     assert.deepStrictEqual(idx.options, { target_segment_count: 1 });
   });
@@ -192,7 +192,7 @@ describe("ParadeDB indexing helpers", () => {
   it("creates a vector index with build options", async () => {
     const fields = indexing.indexExpression(
       "id",
-      indexing.vectorField("embedding", "l2"),
+      indexing.vectorField("embedding", "cosine"),
     );
     const ddl = indexing.createIndexSql("vectors", "vectors_idx", fields, {
       trainingSampleRatio: 0.01,
@@ -204,7 +204,7 @@ describe("ParadeDB indexing helpers", () => {
       backgroundLayerSizes: "100MB, 1GB",
       mutableSegmentRows: 0,
     });
-    assert.match(ddl, /pdb\.vector_l2_ops/);
+    assert.match(ddl, /pdb\.vector_cosine_ops/);
     assert.match(ddl, /partition_by='embedding'/);
     assert.match(ddl, /quantization='0'.*mutable_segment_rows=0/);
     await client.query(
@@ -246,7 +246,7 @@ describe("ParadeDB indexing helpers", () => {
           ),
         ),
       );
-      const query = `SELECT id FROM ${table} ORDER BY embedding <=> '[1,0,0]' LIMIT 1`;
+      const query = `SELECT id FROM ${table} ORDER BY embedding <-> '[1,0,0]' LIMIT 1`;
       assert.match(
         JSON.stringify(
           (await client.query("EXPLAIN (COSTS OFF) " + query)).rows,
