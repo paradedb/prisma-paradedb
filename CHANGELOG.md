@@ -4,14 +4,25 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-15
+
 ### Added
 
+- Search and rank rows through `.using` by logical index name, including on tables without a primary key.
+- Find nearest neighbors with `<field>_nearest` using L2 distance and an optional maximum distance.
+- Use `paradeDbL2Distance`, `paradeDbCosineDistance` and `paradeDbInnerProduct` in Prisma queries.
+- Resolve schema-qualified names for diagnostics with `indexing.qualifiedIndexName`.
 - Pass the Prisma client directly to diagnostics helpers, for example `await diagnostics.verifyIndex(db, indexName)`. Calls without a client still return a query builder.
 
 ### Changed
 
 - **Breaking:** Require ParadeDB / pg_search 0.28.1 or newer.
 - `vectorInfo`, `vectorConfig` and `vectorEstimatorInfo` now call the `pdb` functions instead of their deprecated `paradedb` equivalents.
+
+### Fixed
+
+- Return nullable types for missing snippets, snippet positions and distances involving nullable vectors.
+- Check text and vector operands when building queries in TypeScript.
 
 ## [0.2.0] - 2026-12-15
 
