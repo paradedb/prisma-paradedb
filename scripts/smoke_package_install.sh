@@ -36,9 +36,9 @@ cp "${ROOT_DIR}/pnpm-workspace.yaml" .
 # Reuse the integration contract with the packed package's public entry points.
 for file in mock-items.ts prisma.config.ts; do
   sed -e "s|\.\./src/index\.ts|${PKG_NAME}|g" \
-      -e "s|\.\./src/pack\.ts|${PKG_NAME}/pack|g" \
-      -e "s|\.\./src/control\.ts|${PKG_NAME}/control|g" \
-      "${ROOT_DIR}/tests/${file}" >"${file}"
+    -e "s|\.\./src/pack\.ts|${PKG_NAME}/pack|g" \
+    -e "s|\.\./src/control\.ts|${PKG_NAME}/control|g" \
+    "${ROOT_DIR}/tests/${file}" >"${file}"
 done
 
 cat >package.json <<'JSON'
