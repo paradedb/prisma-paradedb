@@ -8,8 +8,6 @@ const positions = type(["number.integer", "number.integer"]).array();
 const explanation = type({ value: "number" });
 const vector = type("number[] > 0");
 
-// Prisma strips the schema of extension types during catalog inspection.
-// Keep the schema in DDL so public.vector cannot shadow pdb.vector.
 const dimensions = type({ dimensions: "number.integer > 0" });
 export const nativeVector = sqlDataType("paradedb/vector", {
   read: (value) => vector.assert(value),
@@ -17,6 +15,9 @@ export const nativeVector = sqlDataType("paradedb/vector", {
   paramKeys: { dimensions: "required" },
   texts: [
     { text: "pdb.vector({dimensions})", written: true },
+    // TODO: Block release until Prisma preserves schema qualifiers during
+    // introspection. Its bug forces us to claim vector(n), which conflicts
+    // with Prisma's pgvector extension. Remove this fallback once fixed.
     { text: "vector({dimensions})", catalog: true },
   ],
 });

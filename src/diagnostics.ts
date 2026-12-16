@@ -3,55 +3,24 @@ import type { AsyncIterableResult } from "@prisma/orm-postgres/components/runtim
 import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
 import { sql, join, namedArgs, type SQL } from "./sql.ts";
 
-// Keep fragments composable and supply the row codecs when used as a statement.
 type Codec = keyof CodecTypes;
 type Statement = (
   parts: TemplateStringsArray,
   query: SQL,
 ) => { returnsRow(columns: Record<string, Codec>): { build(): SqlQueryPlan } };
 
-type Diagnostic<Row> = SQL & { build(tag: Statement): SqlQueryPlan<Row> };
-
 type Database = {
   raw: { sql: Statement };
   query<Row>(plan: SqlQueryPlan<Row>): AsyncIterableResult<Row>;
 };
 
-// With a database, execute the same typed plan that callers can build manually.
-function diagnostic<Args extends unknown[], Row>(
-  build: (...args: Args) => Diagnostic<Row>,
-) {
-  function hasDatabase(
-    args: Args | [Database, ...Args],
-  ): args is [Database, ...Args] {
-    const first = args[0];
-    return (
-      typeof first === "object" &&
-      first !== null &&
-      "query" in first &&
-      "raw" in first
-    );
-  }
-
-  function run(db: Database, ...args: Args): AsyncIterableResult<Row>;
-  function run(...args: Args): Diagnostic<Row>;
-  function run(...args: Args | [Database, ...Args]) {
-    if (!hasDatabase(args)) return build(...args);
-    const [db, ...params] = args;
-    return db.query(build(...params).build(db.raw.sql));
-  }
-  return run;
-}
-
 function rows<Row>(
+  db: Database,
   query: SQL,
   columns: Record<keyof Row, Codec>,
-): Diagnostic<Row> {
-  return Object.assign(query, {
-    build(tag: Statement): SqlQueryPlan<Row> {
-      return tag`${query}`.returnsRow(columns).build() as SqlQueryPlan<Row>;
-    },
-  });
+) {
+  const plan = db.raw.sql`${query}`.returnsRow(columns).build();
+  return db.query(plan as SqlQueryPlan<Row>);
 }
 
 const text = "pg/text@1",
@@ -107,9 +76,11 @@ export type IndexInfo = {
   total_docs: number;
 };
 
-export const verifyIndex = diagnostic(verifyIndexQuery);
-
-function verifyIndexQuery(index: string, options: VerifyIndexOptions = {}) {
+export function verifyIndex(
+  db: Database,
+  index: string,
+  options: VerifyIndexOptions = {},
+) {
   const args = namedArgs({
     ...verifyOptions(options),
     verbose: options.verbose,
@@ -117,42 +88,45 @@ function verifyIndexQuery(index: string, options: VerifyIndexOptions = {}) {
       options.segmentIds && sql`ARRAY[${join(options.segmentIds)}]::integer[]`,
   });
   return rows<VerifyIndexResult>(
+    db,
     sql`SELECT * FROM pdb.verify_index(${join([index, ...args])})`,
     checks,
   );
 }
 
-export const verifyAllIndexes = diagnostic(verifyAllIndexesQuery);
-
-function verifyAllIndexesQuery(options: VerifyAllIndexesOptions = {}) {
+export function verifyAllIndexes(
+  db: Database,
+  options: VerifyAllIndexesOptions = {},
+) {
   const args = namedArgs({
     schema_pattern: options.schemaPattern,
     index_pattern: options.indexPattern,
     ...verifyOptions(options),
   });
   return rows<VerifyAllIndexesResult>(
+    db,
     sql`SELECT * FROM pdb.verify_all_indexes(${join(args)})`,
     { ...checks, schemaname: text, indexname: text },
   );
 }
 
-export const indexSegments = diagnostic(indexSegmentsQuery);
-
-function indexSegmentsQuery(index: string) {
-  return rows<IndexSegment>(sql`SELECT * FROM pdb.index_segments(${index})`, {
-    partition_name: text,
-    segment_idx: int,
-    segment_id: text,
-    num_docs: count,
-    num_deleted: count,
-    max_doc: count,
-  });
+export function indexSegments(db: Database, index: string) {
+  return rows<IndexSegment>(
+    db,
+    sql`SELECT * FROM pdb.index_segments(${index})`,
+    {
+      partition_name: text,
+      segment_idx: int,
+      segment_id: text,
+      num_docs: count,
+      num_deleted: count,
+      max_doc: count,
+    },
+  );
 }
 
-export const indexes = diagnostic(indexesQuery);
-
-function indexesQuery() {
-  return rows<IndexInfo>(sql`SELECT * FROM pdb.indexes()`, {
+export function indexes(db: Database) {
+  return rows<IndexInfo>(db, sql`SELECT * FROM pdb.indexes()`, {
     schemaname: text,
     tablename: text,
     indexname: text,
@@ -168,10 +142,9 @@ export type SynonymExpansionResult = {
   alternatives: string[];
 };
 
-export const synonymExpansion = diagnostic(synonymExpansionQuery);
-
-function synonymExpansionQuery(index: string, input: string) {
+export function synonymExpansion(db: Database, index: string, input: string) {
   return rows<SynonymExpansionResult>(
+    db,
     sql`SELECT "position", token, to_jsonb(alternatives) AS alternatives FROM pdb.synonym_expansion(${index}::regclass, ${input})`,
     { position: int, token: text, alternatives: json },
   );
@@ -222,10 +195,9 @@ export type VectorInfo = {
   bytes_per_row: number | null;
 };
 
-export const vectorInfo = diagnostic(vectorInfoQuery);
-
-function vectorInfoQuery(index: string, field: string) {
+export function vectorInfo(db: Database, index: string, field: string) {
   return rows<VectorInfo>(
+    db,
     sql`SELECT segno, vector_field, vector_format, vector_num_vectors::text,
         vector_num_centroids::text, vector_min_cluster_size::text,
         vector_max_cluster_size::text, vector_avg_cluster_size,
@@ -255,10 +227,9 @@ function vectorInfoQuery(index: string, field: string) {
   );
 }
 
-export const vectorConfig = diagnostic(vectorConfigQuery);
-
-function vectorConfigQuery(index: string, field: string) {
+export function vectorConfig(db: Database, index: string, field: string) {
   return rows<VectorConfig>(
+    db,
     sql`SELECT index_oid, quantized, to_jsonb(layers) AS layers, bytes_per_row, settings_version FROM pdb.vector_config(${index}::regclass, ${field}::text)`,
     {
       index_oid: "pg/oid@1",
@@ -270,9 +241,8 @@ function vectorConfigQuery(index: string, field: string) {
   );
 }
 
-export const vectorEstimatorInfo = diagnostic(vectorEstimatorInfoQuery);
-
-function vectorEstimatorInfoQuery(
+export function vectorEstimatorInfo(
+  db: Database,
   index: string,
   field: string,
   queries?: readonly (readonly number[])[],
@@ -284,6 +254,7 @@ function vectorEstimatorInfoQuery(
           queries.map((query) => sql`${JSON.stringify(query)}::pdb.vector`),
         )}]::pdb.vector[]`;
   return rows<VectorEstimatorInfo>(
+    db,
     sql`SELECT * FROM pdb.vector_estimator_info(${index}::regclass, ${field}::text${queryArg})`,
     {
       depth: int,

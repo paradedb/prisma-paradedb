@@ -472,19 +472,11 @@ describe("aggregations", () => {
 
 describe("synonym expansion", () => {
   it("inspects the indexed synonym rules", async () => {
-    const plan = diagnostics
-      .synonymExpansion("shop_synonyms_idx", "red sofa")
-      .build(db.raw.sql);
-    assert.deepStrictEqual(db.toSql(plan).params, [
-      "shop_synonyms_idx",
-      "red sofa",
-    ]);
     const rows = await diagnostics.synonymExpansion(
       db,
       "shop_synonyms_idx",
       "red sofa",
     );
-    assert.deepStrictEqual(rows, await db.query(plan));
     assert.deepStrictEqual(rows[0], {
       position: 0,
       token: "red",
@@ -532,7 +524,10 @@ describe("vector search", () => {
       const { sql, params } = db.toSql(plan);
       assert.ok(sql.includes(` ${operator} $1`), sql);
       assert.deepStrictEqual(params, [JSON.stringify(vector)]);
-      assert.equal((await db.query(plan)).length, 5);
+      assert.deepStrictEqual(
+        (await db.query(plan)).map((row) => row.id),
+        [4, 23, 2, 3, 37],
+      );
     });
   }
 
@@ -583,7 +578,10 @@ describe("vector search", () => {
       .build();
     assert.deepStrictEqual(db.toSql(plan), db.toSql(expected));
     const rows = await db.query(plan);
-    assert.equal(rows.length, 5);
+    assert.deepStrictEqual(
+      rows.map((row) => row.id),
+      [4, 23, 2, 3, 37],
+    );
     assert.ok(
       rows.every(
         (row) =>

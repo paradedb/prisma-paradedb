@@ -15,6 +15,7 @@ cd "${ROOT_DIR}"
 PKG_NAME="$(node -p "require('./package.json').name")"
 VERSION="$(node -p "require('./package.json').version")"
 PRISMA_VERSION="$(node -p "require('./package.json').peerDependencies['@prisma/orm-postgres']")"
+CLI_ENGINE_VERSION="$(node -p "require('./package.json').devDependencies['@prisma/cli-engine']")"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prisma-paradedb-smoke.XXXXXX")"
 cleanup() {
@@ -24,7 +25,6 @@ trap cleanup EXIT
 
 echo "Building ${PKG_NAME}@${VERSION}..."
 pnpm build >/dev/null
-pnpm generate >/dev/null
 
 TARBALL="${WORK_DIR}/$(npm pack --silent --pack-destination "${WORK_DIR}")"
 tar -tzf "${TARBALL}" package/dist/index.js package/dist/index.d.ts >/dev/null
@@ -33,7 +33,13 @@ APP_DIR="${WORK_DIR}/app"
 mkdir -p "${APP_DIR}"
 cd "${APP_DIR}"
 cp "${ROOT_DIR}/pnpm-workspace.yaml" .
-cp "${ROOT_DIR}"/tests/generated/contract.{json,d.ts} .
+# Reuse the integration contract with the packed package's public entry points.
+for file in mock-items.ts prisma.config.ts; do
+  sed -e "s|\.\./src/index\.ts|${PKG_NAME}|g" \
+    -e "s|\.\./src/pack\.ts|${PKG_NAME}/pack|g" \
+    -e "s|\.\./src/control\.ts|${PKG_NAME}/control|g" \
+    "${ROOT_DIR}/tests/${file}" >"${file}"
+done
 
 cat >package.json <<'JSON'
 {
@@ -48,24 +54,22 @@ pnpm add \
   "@prisma/orm-postgres@${PRISMA_VERSION}" \
   "@prisma/orm-family-sql@${PRISMA_VERSION}" \
   "@prisma/orm-target-postgres@${PRISMA_VERSION}" \
+  "@prisma/cli-engine@${CLI_ENGINE_VERSION}" \
   "${TARBALL}"
+
+"${ROOT_DIR}/node_modules/.bin/prisma" contract emit
 
 cat >consumer.ts <<'EOF_TS'
 import { diagnostics, search } from "@paradedb/prisma-paradedb";
 import runtime from "@paradedb/prisma-paradedb/runtime";
 import postgres from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
-import type { Contract } from "./contract.d.ts";
-import json from "./contract.json" with { type: "json" };
+import type { Contract } from "./generated/contract.d.ts";
+import json from "./generated/contract.json" with { type: "json" };
 
 const db = postgres({contract: contractFromJson<Contract>(json), extensions: [runtime]});
-// Check both overloads against the installed client without opening a connection.
 const firstCheck = (index: string): Promise<diagnostics.VerifyIndexResult> =>
   diagnostics.verifyIndex(db, index).firstOrThrow();
-const check = diagnostics.verifyIndex("search_idx").build(db.raw.sql);
-if (db.toSql(check).params[0] !== "search_idx") {
-  throw new Error("Expected a bound index name");
-}
 
 const plan = db.sql.public.mock_items
   .select("score", (f, fn) => fn.paradeDbScore(f.id))

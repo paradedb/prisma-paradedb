@@ -245,6 +245,20 @@ export function indexName(
   return matches[0].name;
 }
 
+/** Resolve a quoted regclass name for diagnostics, independent of search_path. */
+export function qualifiedIndexName(
+  contract: IndexContract,
+  table: string,
+  name: string,
+  schema = "public",
+): string {
+  return (
+    identifier(schema) +
+    "." +
+    identifier(indexName(contract, table, name, schema))
+  );
+}
+
 /** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */
 export function createIndexSql(
   table: string,
