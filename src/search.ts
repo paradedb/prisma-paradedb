@@ -108,11 +108,11 @@ export type SnippetsOptions = SnippetOptions & {
   sortBy?: "score" | "position";
 };
 
-export function snippet(
-  column: Field,
-  options?: SnippetOptions,
-): SQL<"pg/text@1"> {
-  return sql`pdb.snippet(${column}${renderSnippetOptions(options)})`;
+export function snippet(column: Field, options?: SnippetOptions) {
+  return raw`pdb.snippet(${column}${renderSnippetOptions(options)})`.returns({
+    codecId: "pg/text@1",
+    nullable: true,
+  });
 }
 
 export function snippets(column: Field, options?: SnippetsOptions) {
@@ -139,7 +139,7 @@ export function snippetPositions(
   options: { limit?: number; offset?: number } = {},
 ) {
   return raw`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`.returns(
-    "paradedb/positions@1",
+    { codecId: "paradedb/positions@1", nullable: true },
   );
 }
 

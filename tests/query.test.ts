@@ -156,7 +156,7 @@ describe("ParadeDB query language", () => {
   });
 
   it("boosts the regex query and keeps its pattern bound", async () => {
-    const scored = ids.select("score", (f) => search.score(f.id));
+    const scored = ids.select("score", (f) => search.score(f.id)).orderBy("id");
     const plain = scored
       .where((f) => search.regex(f.description, "key.*"))
       .build();
@@ -363,8 +363,25 @@ describe("highlighting and ranking", () => {
     );
     assert.equal(row.snippet, "Sleek [running] shoes");
     assert.deepStrictEqual(row.highlights, ["Sleek <b>running</b> shoes"]);
-    const positions: [number, number][] = row.positions;
-    assert.deepStrictEqual(positions, [[6, 13]]);
+    assert.deepStrictEqual(row.positions, [[6, 13]]);
+  });
+
+  it("returns null when only another field matches", async () => {
+    const rows = await db.query(
+      items
+        .select((f) => ({
+          snippet: search.snippet(f.description),
+          positions: search.snippetPositions(f.description),
+        }))
+        .where((f) => search.matchAny(f.category, "electronics"))
+        .limit(1)
+        .build(),
+    );
+    const expected = {
+      snippet: null,
+      positions: null,
+    } satisfies (typeof rows)[number];
+    assert.deepStrictEqual(rows, [expected]);
   });
 
   it("explains the projected score", async () => {
