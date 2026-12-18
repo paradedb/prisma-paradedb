@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+### Changed
+
+- **Breaking:** Requires Prisma ORM 8.0.0-rc.29. Use Prisma CLI 8.0.0-rc.45 and `@prisma/cli-engine` 0.12.2.
+
+### Fixed
+
+- ParadeDB and Prisma's pgvector extension can now use `pdb.vector(n)` and `vector(n)` in the same database.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

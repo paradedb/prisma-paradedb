@@ -1,6 +1,6 @@
 {
   "name": "@paradedb/prisma-paradedb",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "The official Prisma integration for ParadeDB.",
   "keywords": [
     "paradedb",
@@ -70,17 +70,17 @@
     "generate": "cd tests && prisma contract emit"
   },
   "peerDependencies": {
-    "@prisma/orm-family-sql": "8.0.0-rc.28",
-    "@prisma/orm-postgres": "8.0.0-rc.28",
-    "@prisma/orm-target-postgres": "8.0.0-rc.28"
+    "@prisma/orm-family-sql": "8.0.0-rc.29",
+    "@prisma/orm-postgres": "8.0.0-rc.29",
+    "@prisma/orm-target-postgres": "8.0.0-rc.29"
   },
   "devDependencies": {
-    "@prisma/cli-engine": "0.10.4",
+    "@prisma/cli-engine": "0.12.2",
     "@types/node": "^26.0.1",
     "@types/pg": "8.23.1",
     "pg": "8.23.1",
     "prettier": "^3.9.6",
-    "prisma": "8.0.0-rc.39",
+    "prisma": "8.0.0-rc.45",
     "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.23.0",
