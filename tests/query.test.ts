@@ -610,7 +610,7 @@ describe("vector search", () => {
 
   it("reads and writes pgvector alongside native vectors", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
-    await item.update({ pg_embedding: [0, 1, 0] });
+    await item.updateFirst({ pg_embedding: [0, 1, 0] });
     const [row] = await item.all();
     assert.deepStrictEqual(row.pg_embedding, [0, 1, 0]);
     const embedding = row.pg_embedding;
@@ -625,7 +625,7 @@ describe("vector search", () => {
 
   it("uses a vector read through the ORM in a distance query", async () => {
     const item = db.orm.public.Item.where({ id: 1 });
-    await item.update({ features: vector });
+    await item.updateFirst({ features: vector });
     const [row] = await item.all();
     const values: number[] = row.features;
     assert.deepStrictEqual(values, vector);
@@ -707,15 +707,15 @@ describe("Prisma collection methods", () => {
 
   it("uses model names and skips null pgvector embeddings", async () => {
     const model = items.select("id");
-    await items.where({ id: 2 }).update({ pg_embedding: [1, 0, 0] });
-    await items.where({ id: 3 }).update({ pg_embedding: [0, 1, 0] });
+    await items.where({ id: 2 }).updateFirst({ pg_embedding: [1, 0, 0] });
+    await items.where({ id: 3 }).updateFirst({ pg_embedding: [0, 1, 0] });
     const rows = await model
       .where((i) => i.id.gt(1))
       .using.pg_embedding_nearest([1, 0, 0])
       .all();
     assert.deepStrictEqual(rows, [{ id: 2 }, { id: 3 }]);
     // Cosine would rank the longer parallel vector first.
-    await items.where({ id: 3 }).update({ pg_embedding: [10, 0, 0] });
+    await items.where({ id: 3 }).updateFirst({ pg_embedding: [10, 0, 0] });
     const closest = await model
       .where((i) => i.id.gt(1))
       .using.pg_embedding_nearest([1, 0.1, 0], 0.2)

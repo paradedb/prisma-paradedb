@@ -1,7 +1,6 @@
 import { RawExpr } from "@prisma/orm-family-sql/relational-core/ast";
 import {
-  createRawSql,
-  ExpressionImpl,
+  param,
   type Expression,
   type ScopeField,
 } from "@prisma/orm-family-sql/relational-core/expression";
@@ -13,23 +12,47 @@ export type SQL<C extends string = string> = Expression<{
 }>;
 type Value = Field | string | number | boolean | bigint;
 
-export const raw = createRawSql({
-  inferCodec(value) {
-    if (typeof value === "boolean") return "pg/bool@1";
-    if (typeof value === "bigint") return "pg/int8@1";
-    if (typeof value === "number")
-      return Number.isInteger(value) &&
-        value >= -2147483648 &&
-        value <= 2147483647
-        ? "pg/int4@1"
-        : "pg/float8@1";
-    return "pg/text@1";
-  },
-});
+export class SqlExpr<T extends ScopeField> implements Expression<T> {
+  private readonly ast: ReturnType<Field["buildAst"]>;
+  readonly returnType: T;
+  constructor(ast: ReturnType<Field["buildAst"]>, returnType: T) {
+    this.ast = ast;
+    this.returnType = returnType;
+  }
+  buildAst() {
+    return this.ast;
+  }
+}
 
-function tag<C extends string>(codec: C) {
-  return (strings: TemplateStringsArray, ...values: Value[]) =>
-    raw(strings, ...values).returns(codec);
+function inferCodec(value: Exclude<Value, Field>) {
+  if (typeof value === "boolean") return "pg/bool@1";
+  if (typeof value === "bigint") return "pg/int8@1";
+  if (typeof value === "number")
+    return Number.isInteger(value) &&
+      value >= -2147483648 &&
+      value <= 2147483647
+      ? "pg/int4@1"
+      : "pg/float8@1";
+  return "pg/text@1";
+}
+
+export function expression<const T extends ScopeField>(returns: T) {
+  return (strings: TemplateStringsArray, ...values: Value[]) => {
+    const parts: RawExpr["parts"][number][] = [strings[0] ?? ""];
+    values.forEach((value, i) =>
+      parts.push(
+        typeof value === "object"
+          ? value.buildAst()
+          : param(value, { codecId: inferCodec(value) }),
+        strings[i + 1] ?? "",
+      ),
+    );
+    return new SqlExpr(new RawExpr({ parts, returns }), returns);
+  };
+}
+
+function tag<C extends string>(codecId: C) {
+  return expression({ codecId, nullable: false });
 }
 export const sql = tag("pg/text@1");
 export const predicate = tag("pg/bool@1");
@@ -39,7 +62,7 @@ export const scoreExpr = tag("pg/float4@1");
 // Only for validated syntax, never unescaped user input.
 export function syntax(text: string) {
   const returns = { codecId: "pg/text@1", nullable: false } as const;
-  return new ExpressionImpl(new RawExpr({ parts: [text], returns }), returns);
+  return new SqlExpr(new RawExpr({ parts: [text], returns }), returns);
 }
 
 export function join(values: readonly Value[]) {

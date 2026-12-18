@@ -1,6 +1,6 @@
 import { sqlDataType } from "@prisma/orm-family-sql/contract/data-type";
 import type { AnyPostgresCodecDescriptor } from "@prisma/orm-target-postgres/target/codec-descriptor";
-import { postgresCodecDescriptorRegistry } from "@prisma/orm-target-postgres/target/codecs";
+import adapter from "@prisma/orm-target-postgres/adapter/runtime";
 import { type } from "arktype";
 import type { ScoreExplanation } from "./search.ts";
 
@@ -13,14 +13,7 @@ export const nativeVector = sqlDataType("paradedb/vector", {
   read: (value) => vector.assert(value),
   params: dimensions,
   paramKeys: { dimensions: "required" },
-  texts: [
-    { text: "pdb.vector({dimensions})", written: true },
-    // TODO: Before 0.4.0, upgrade @prisma/orm-target-postgres to 8.0.0-rc.29
-    // and remove this fallback. Prisma rc.28 drops the schema during introspection,
-    // so we claim vector(n) and conflict with Prisma's pgvector extension.
-    // https://github.com/prisma/orm/pull/31449
-    { text: "vector({dimensions})", catalog: true },
-  ],
+  texts: [{ text: "pdb.vector({dimensions})", written: true, catalog: true }],
 });
 
 function decodeVector(value: unknown): number[] {
@@ -49,7 +42,12 @@ function descriptor<Id extends keyof Values>(
   baseId: "sql/raw@1" | "pg/jsonb@1",
   decode: (value: unknown) => Values[Id],
 ): AnyPostgresCodecDescriptor {
-  const base = postgresCodecDescriptorRegistry.descriptorFor(baseId);
+  const base = adapter.types?.codecTypes?.codecDescriptors?.find(
+    (codec): codec is AnyPostgresCodecDescriptor =>
+      codec.codecId === baseId &&
+      "descriptorKind" in codec &&
+      codec.descriptorKind === "postgres-codec",
+  );
   if (!base) throw new Error("Missing PostgreSQL codec " + baseId);
   const native = id === "paradedb/vector@1";
   return {

@@ -10,7 +10,7 @@ import {
   uniqueIndexNamesOfType,
 } from "@prisma/orm-family-sql/relational-core/index-reference";
 import { IdentifierRef } from "@prisma/orm-family-sql/relational-core/ast";
-import { ExpressionImpl } from "@prisma/orm-family-sql/relational-core/expression";
+import { SqlExpr } from "./sql.ts";
 import type { Field } from "./sql.ts";
 import type { ParseOptions } from "./search.ts";
 
@@ -70,7 +70,7 @@ function search(fields: string[]): CollectionMethodBody {
     for (const name of fields) {
       const ref = (model as Accessor)[name].buildAst();
       if (ref.kind === "column-ref")
-        return new ExpressionImpl(IdentifierRef.of(ref.table), {
+        return new SqlExpr(IdentifierRef.of(ref.table), {
           codecId: "sql/raw@1",
           nullable: false,
         });

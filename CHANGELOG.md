@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+### Fixed
+
+- Upgrade to Prisma ORM 8.0.0-rc.29 so ParadeDB and Prisma’s pgvector extension can use `pdb.vector(n)` and `vector(n)` in the same database.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

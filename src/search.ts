@@ -1,14 +1,14 @@
 import { SqlExpression } from "@prisma/orm-family-sql/contract/sql-expression";
 import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
 import {
-  ExpressionImpl,
   type TraitExpression,
   type Expression,
 } from "@prisma/orm-family-sql/relational-core/expression";
 import {
   type Field,
   type SQL,
-  raw,
+  expression,
+  SqlExpr,
   columnType,
   sql,
   predicate,
@@ -90,7 +90,10 @@ export type ScoreExplanation = {
 
 /** Explain the BM25 score of the row. Pass the same column as to `score`. */
 export function explainScore(column: Field) {
-  return raw`pdb.explain_score(${column})`.returns("paradedb/score@1");
+  return expression({
+    codecId: "paradedb/score@1",
+    nullable: false,
+  })`pdb.explain_score(${column})`;
 }
 
 export function exists(column: Field): SQL<"pg/bool@1"> {
@@ -109,17 +112,20 @@ export type SnippetsOptions = SnippetOptions & {
 };
 
 export function snippet(column: Field, options?: SnippetOptions) {
-  return raw`pdb.snippet(${column}${renderSnippetOptions(options)})`.returns({
+  return expression({
     codecId: "pg/text@1",
     nullable: true,
-  });
+  })`pdb.snippet(${column}${renderSnippetOptions(options)})`;
 }
 
 export function snippets(column: Field, options?: SnippetsOptions) {
-  return raw`pdb.snippets(${column}${renderSnippetOptions(options)})`.returns({
+  return expression({
     codecId: "pg/text@1",
-    many: { elementNullable: false },
-  });
+    many: true,
+    elementNullable: false,
+    codec: { codecId: "pg/text@1", many: true },
+    nullable: false,
+  })`pdb.snippets(${column}${renderSnippetOptions(options)})`;
 }
 
 function renderSnippetOptions(options: SnippetsOptions = {}): SQL {
@@ -138,9 +144,10 @@ export function snippetPositions(
   column: Field,
   options: { limit?: number; offset?: number } = {},
 ) {
-  return raw`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`.returns(
-    { codecId: "paradedb/positions@1", nullable: true },
-  );
+  return expression({
+    codecId: "paradedb/positions@1",
+    nullable: true,
+  })`to_jsonb(pdb.snippet_positions(${column}${renderSnippetOptions(options)}))`;
 }
 
 export function match(column: TextField, value: string | Field) {
@@ -278,7 +285,7 @@ export interface ProximityWithinOptions {
   readonly ordered?: boolean;
 }
 
-export class ProximityExpr extends ExpressionImpl<{
+export class ProximityExpr extends SqlExpr<{
   codecId: "pg/text@1";
   nullable: false;
 }> {
@@ -442,7 +449,7 @@ function moreLikeThis(
   return predicate`${column} @@@ pdb.more_like_this(${join([source, ...args])})`;
 }
 
-export class Agg extends ExpressionImpl<{
+export class Agg extends SqlExpr<{
   codecId: "pg/jsonb@1";
   nullable: false;
 }> {
@@ -551,12 +558,10 @@ function distance<
     | (R extends VectorField ? R["returnType"]["nullable"] : false)
     ? true
     : false;
-  return raw`${field} ${syntax(operator)} ${vector(field, value, kind)}`.returns(
-    {
-      codecId: "pg/float8@1",
-      nullable: nullable as Nullable,
-    },
-  );
+  return expression({
+    codecId: "pg/float8@1",
+    nullable: nullable as Nullable,
+  })`${field} ${syntax(operator)} ${vector(field, value, kind)}`;
 }
 
 export function cosineDistance<
