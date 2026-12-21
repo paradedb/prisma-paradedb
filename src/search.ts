@@ -231,6 +231,20 @@ export function regexPhrase(
   return predicate`${column} @@@ pdb.regex_phrase(${join(args)})`;
 }
 
+/** Match any numeric term without coercing the values to text. */
+export function termSet(
+  column: Field,
+  values: readonly number[],
+): SQL<"pg/bool@1"> {
+  if (!values.every(Number.isFinite))
+    throw new TypeError("Expected finite numeric terms");
+  if (!values.length) return predicate`FALSE`;
+  const type = values.every(Number.isSafeInteger)
+    ? "bigint[]"
+    : "double precision[]";
+  return predicate`${column} @@@ pdb.term_set(ARRAY[${join(values)}]::${syntax(type)})`;
+}
+
 export function term(column: Field, value: SearchValue): SQL<"pg/bool@1"> {
   return predicate`${column} === ${renderSearchValue(value)}`;
 }
