@@ -118,6 +118,26 @@ describe("ParadeDB query language", () => {
     assert.ok(query.sql.includes("::pdb.fuzzy(1, f, t)"));
   });
 
+  it("binds numeric term sets and matches exactly those ratings", async () => {
+    const plan = ids
+      .where((f) => search.termSet(f.rating, [2, 4]))
+      .orderBy("id")
+      .build();
+    assert.deepStrictEqual(db.toSql(plan).params, [2, 4]);
+    const expected = await client.query(
+      "SELECT id FROM mock_items WHERE rating IN (2, 4) ORDER BY id",
+    );
+    assert.deepStrictEqual(await db.query(plan), expected.rows);
+    assert.deepStrictEqual(
+      await matches((f) => search.termSet(f.rating, [])),
+      [],
+    );
+    assert.throws(
+      () => ids.where((f) => search.termSet(f.rating, [NaN])).build(),
+      TypeError,
+    );
+  });
+
   it("binds large term arrays without nesting the query", () => {
     const terms = Array<string>(5000).fill("shoe");
     const plan = ids.where((f) => search.term(f.description, terms)).build();
