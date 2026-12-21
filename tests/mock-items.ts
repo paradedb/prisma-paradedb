@@ -73,6 +73,12 @@ export const contract = defineContract(
             }),
           ],
         })),
+        ShopSynonym: model("ShopSynonym", {
+          fields: {
+            set_name: field.column(textColumn),
+            rule: field.column(rawColumn(sql`pdb.synonym_rule`)),
+          },
+        }).sql({ table: "shop_synonyms" }),
         Document: model("Document", {
           fields: {
             title: field.column(textColumn).column("heading"),
