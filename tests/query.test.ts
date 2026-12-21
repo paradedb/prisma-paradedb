@@ -29,10 +29,14 @@ before(async () => {
     CREATE INDEX mock_items_search_idx ON mock_items USING paradedb
     (id, description, category, rating, in_stock, created_at, metadata, weight_range, embedding pdb.vector_l2_ops);
     CREATE TABLE shop_synonyms(set_name text,rule pdb.synonym_rule);
-    INSERT INTO shop_synonyms VALUES ('shop','sofa, couch, divan');
     CREATE INDEX shop_synonyms_idx ON shop_synonyms USING paradedb (rule) WHERE set_name='shop';
   `);
   created = true;
+  await db.execute(
+    db.sql.public.shop_synonyms
+      .insert([{ set_name: "shop", rule: "sofa, couch, divan" }])
+      .build(),
+  );
 });
 
 after(async () => {
