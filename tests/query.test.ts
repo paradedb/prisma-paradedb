@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { search, tokenizer, diagnostics } from "../src/index.ts";
-import { client, connectionString, db, explain } from "./db.ts";
+import { client, connectionString, db } from "./db.ts";
 
 const items = db.sql.public.mock_items;
 const ids = items.select("id");
@@ -509,11 +509,12 @@ describe("synonym expansion", () => {
     const expansion = search.expand("couch", "public.shop_synonyms", "rule", {
       set_name: "shop",
     });
-    const plan = ids
-      .where((f) => search.parse(f.description, expansion))
-      .build();
-    assert.deepStrictEqual(await db.query(plan), [{ id: 24 }]);
-    assert.match(await explain(plan), /Synonyms: shop_synonyms_idx/);
+    const query = ids.where((f) => search.parse(f.description, expansion));
+    assert.deepStrictEqual(await db.query(query.build()), [{ id: 24 }]);
+    assert.match(
+      await diagnostics.explain(db, query),
+      /Synonyms: shop_synonyms_idx/,
+    );
   });
 
   it("escapes set names containing quotes and backslashes", () => {
