@@ -132,9 +132,20 @@ describe("ParadeDB query language", () => {
       "SELECT id FROM mock_items WHERE rating IN (2, 4) ORDER BY id",
     );
     assert.deepStrictEqual(await db.query(plan), expected.rows);
-    assert.deepStrictEqual(
-      await matches((f) => search.termSet(f.rating, [])),
-      [],
+    const bigints = ids
+      .where((f, fn) =>
+        fn.paradeDbTermSet(f.rating, [2n, 4n, 9007199254740993n]),
+      )
+      .orderBy("id")
+      .build();
+    assert.match(db.toSql(bigints).sql, /::bigint\[\]/);
+    assert.deepStrictEqual(await db.query(bigints), expected.rows);
+  });
+
+  it("rejects empty or non-finite term sets", () => {
+    assert.throws(
+      () => ids.where((f) => search.termSet(f.rating, [])).build(),
+      RangeError,
     );
     assert.throws(
       () => ids.where((f) => search.termSet(f.rating, [NaN])).build(),

@@ -234,12 +234,19 @@ export function regexPhrase(
 /** Match any numeric term without coercing the values to text. */
 export function termSet(
   column: Field,
-  values: readonly number[],
+  values: readonly number[] | readonly bigint[],
 ): SQL<"pg/bool@1"> {
-  if (!values.every(Number.isFinite))
+  if (!values.length)
+    throw new RangeError("termSet requires at least one value");
+  if (
+    !values.every(
+      (value) => typeof value === "bigint" || Number.isFinite(value),
+    )
+  )
     throw new TypeError("Expected finite numeric terms");
-  if (!values.length) return predicate`FALSE`;
-  const type = values.every(Number.isSafeInteger)
+  const type = values.every(
+    (value) => typeof value === "bigint" || Number.isSafeInteger(value),
+  )
     ? "bigint[]"
     : "double precision[]";
   return predicate`${column} @@@ pdb.term_set(ARRAY[${join(values)}]::${syntax(type)})`;
