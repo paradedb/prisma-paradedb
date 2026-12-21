@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
-import { search, tokenizer, diagnostics } from "../src/index.ts";
+import { search, tokenizer, diagnostics, facets } from "../src/index.ts";
 import { client, connectionString, db } from "./db.ts";
 
 const items = db.sql.public.mock_items;
@@ -418,6 +418,97 @@ describe("highlighting and ranking", () => {
     );
     assert.ok(row.score > 0);
     assert.equal(row.explanation.value, row.score);
+  });
+});
+
+describe("facets", () => {
+  it("extracts counts and buckets across all matches before LIMIT", async () => {
+    const rows = await db.query(
+      items
+        .select((f) => ({
+          id: f.id,
+          facets: facets.count().over(),
+          ratings: facets.terms("rating", 2).over(),
+        }))
+        .where((f) => search.all(f.id))
+        .orderBy("id")
+        .limit(2)
+        .build(),
+    );
+    assert.equal(rows.length, 2);
+    assert.deepStrictEqual(facets.extract(rows), { doc_count: 41 });
+    const [expected] = await db.query(
+      items
+        .select(() => ({
+          ratings: search.agg({ terms: { field: "rating", size: 2 } }),
+        }))
+        .where((f) => search.all(f.id))
+        .build(),
+    );
+    assert.deepStrictEqual(facets.extract(rows, "ratings"), expected.ratings);
+    assert.equal(facets.extract([]), null);
+  });
+
+  it("computes filtered metrics without returning hits", async () => {
+    const [row] = await db.query(
+      items
+        .select((f) => ({
+          running: facets
+            .valueCount("id")
+            .filter(search.term(f.description, "running")),
+          minimum: facets.min("rating"),
+          maximum: facets.max("rating"),
+        }))
+        .build(),
+    );
+    assert.deepStrictEqual(row, {
+      running: { value: 1 },
+      minimum: { value: 1 },
+      maximum: { value: 5 },
+    });
+  });
+
+  it("renders bucket and metric options in the ParadeDB format", () => {
+    const plan = items
+      .select(() => ({
+        distinct: facets.cardinality("rating"),
+        average: facets.avg("rating"),
+        sum: facets.sum("rating"),
+        stats: facets.stats("rating"),
+        percentiles: facets.percentiles("rating", [50, 95]),
+        histogram: facets.histogram("rating", 1),
+        dates: facets.dateHistogram("created_at", "30d"),
+        ranges: facets.range("rating", [{ to: 3 }, { from: 3 }]),
+        hits: facets.topHits({
+          size: 3,
+          from: 1,
+          sort: [{ id: "asc" }],
+          docvalueFields: ["id"],
+        }),
+      }))
+      .build();
+    assert.deepStrictEqual(
+      db.toSql(plan).params.map((value) => JSON.parse(String(value))),
+      [
+        { cardinality: { field: "rating" } },
+        { avg: { field: "rating" } },
+        { sum: { field: "rating" } },
+        { stats: { field: "rating" } },
+        { percentiles: { field: "rating", percents: [50, 95] } },
+        { histogram: { field: "rating", interval: 1 } },
+        { date_histogram: { field: "created_at", fixed_interval: "30d" } },
+        { range: { field: "rating", ranges: [{ to: 3 }, { from: 3 }] } },
+        {
+          top_hits: {
+            size: 3,
+            from: 1,
+            sort: [{ id: "asc" }],
+            docvalue_fields: ["id"],
+          },
+        },
+      ],
+    );
+    assert.throws(() => facets.percentiles("rating", []), RangeError);
   });
 });
 

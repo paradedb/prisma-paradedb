@@ -11,6 +11,7 @@ All notable changes to this project will be documented in this file. The format 
 - Create indexes directly with `indexing.createIndex`, including concurrent builds.
 - Match numeric values with `search.termSet`.
 - Inspect query plans with `diagnostics.explain` and index creation times with `diagnostics.indexCreatedAt`.
+- Build bucket and metric aggregations with `facets` and read window results with `facets.extract`.
 - Combine ranked results with `search.rank` and `search.rrf`.
 
 ## [0.4.0] - 2026-12-18
