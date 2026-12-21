@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+### Added
+
+- Pass a Prisma table to `search.expand` to type-check the rule column name.
+
 ## [0.5.0] - 2026-12-20
 
 ### Added
