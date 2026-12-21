@@ -470,6 +470,43 @@ describe("aggregations", () => {
   }
 });
 
+describe("reciprocal rank fusion", () => {
+  it("combines limited rankings including rows present in only one source", async () => {
+    const first = items
+      .select((f) => ({ firstId: f.id, firstRank: search.rank(f.id, f.id) }))
+      .orderBy("id")
+      .limit(2)
+      .as("first");
+    const second = items
+      .select((f) => ({
+        secondId: f.id,
+        secondRank: search.rank(f.id, f.id, "desc"),
+      }))
+      .where((f, fn) => fn.lte(f.id, 3))
+      .orderBy("id", { direction: "desc" })
+      .limit(2)
+      .as("second");
+    const plan = items
+      .outerLeftJoin(first, (f, fn) => fn.eq(f.id, f.firstId))
+      .outerLeftJoin(second, (f, fn) => fn.eq(f.id, f.secondId))
+      .select((f) => ({
+        id: f.id,
+        score: search.rrf([
+          { rank: f.firstRank },
+          { rank: f.secondRank, weight: 0.7 },
+        ]),
+      }))
+      .where((f, fn) => fn.or(fn.gt(f.firstRank, 0), fn.gt(f.secondRank, 0)))
+      .orderBy("score", { direction: "desc" })
+      .build();
+    assert.deepStrictEqual(await db.query(plan), [
+      { id: 2, score: 1 / 62 + 0.7 / 62 },
+      { id: 1, score: 1 / 61 },
+      { id: 3, score: 0.7 / 61 },
+    ]);
+  });
+});
+
 describe("synonym expansion", () => {
   it("inspects the indexed synonym rules", async () => {
     const rows = await diagnostics.synonymExpansion(

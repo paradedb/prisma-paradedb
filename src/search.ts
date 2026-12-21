@@ -82,6 +82,37 @@ export function score(column: Field): SQL<"pg/float4@1"> {
   return scoreExpr`pdb.score(${column})`;
 }
 
+/** Break ties by id so the window and the limited search have the same order. */
+export function rank(
+  value: Field,
+  id: Field,
+  direction: "asc" | "desc" = "asc",
+) {
+  const order = syntax(direction === "desc" ? "DESC" : "ASC");
+  return expression({
+    codecId: "pg/int8number@1",
+    nullable: false,
+  })`rank() OVER (ORDER BY ${value} ${order}, ${id})`;
+}
+
+type RankedSource = { rank: Field; weight?: number };
+
+/** Weighted reciprocal rank fusion. Missing results in an outer join contribute zero. */
+export function rrf(
+  sources: readonly [RankedSource, ...RankedSource[]],
+  k = 60,
+) {
+  if (!Number.isFinite(k) || k < 0)
+    throw new RangeError("Expected a non-negative rank constant");
+  const terms = sources.map(({ rank, weight = 1 }) => {
+    if (!Number.isFinite(weight))
+      throw new RangeError("Expected a finite weight");
+    return sql`COALESCE(${weight}::float8 / (${k}::float8 + ${rank}), 0)`;
+  });
+  const sum = terms.reduce((left, right) => sql`${left} + ${right}`);
+  return expression({ codecId: "pg/float8@1", nullable: false })`(${sum})`;
+}
+
 /** The server can add or rename the other keys of an explanation between releases. */
 export type ScoreExplanation = {
   value: number;
