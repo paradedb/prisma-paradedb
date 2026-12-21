@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+### Added
+
+- Create indexes directly with `indexing.createIndex`, including concurrent builds.
+- Match numeric values with `search.termSet`.
+- Inspect query plans with `diagnostics.explain` and index creation times with `diagnostics.indexCreatedAt`.
+- Combine ranked results with `search.rank` and `search.rrf`.
+
 ## [0.4.0] - 2026-12-18
 
 ### Changed
