@@ -5,45 +5,15 @@ import { randomUUID } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { sql } from "@prisma/orm-postgres/contract-builder";
 import { indexing, tokenizer } from "../src/index.ts";
-import { client, connectionString, db } from "./db.ts";
+import { client, connectionString } from "./db.ts";
 import contract from "./generated/contract.json" with { type: "json" };
 
 describe("ParadeDB indexing helpers", () => {
   before(async () => {
     await client.connect();
-    await db.connect({ url: connectionString });
   });
 
-  after(async () => {
-    await db.close();
-    await client.end();
-  });
-
-  for (const concurrently of [false, true]) {
-    it(`creates an index through Prisma with concurrently=${concurrently}`, async () => {
-      await client.query(
-        "CREATE TABLE direct_items (id int primary key, title text)",
-      );
-      try {
-        await indexing.createIndex(
-          db,
-          "public.direct_items",
-          "direct_items_idx",
-          ["id", indexing.paradedbField("title", tokenizer.simple())],
-          { concurrently, where: sql`title IS NOT NULL` },
-        );
-        const result = await client.query(
-          "SELECT pg_get_indexdef(indexrelid) AS definition FROM pg_index WHERE indexrelid = 'direct_items_idx'::regclass AND indisvalid",
-        );
-        assert.match(
-          result.rows[0].definition,
-          /USING paradedb .*pdb.simple.*WHERE .*title IS NOT NULL/,
-        );
-      } finally {
-        await client.query("DROP TABLE direct_items");
-      }
-    });
-  }
+  after(() => client.end());
 
   it("emits the access method and options in the Prisma contract", () => {
     const [idx] =

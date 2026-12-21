@@ -265,7 +265,6 @@ export function qualifiedIndexName(
   );
 }
 
-/** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */
 type CreateIndexOptions = ParadedbIndexOptions & {
   concurrently?: boolean;
   where?: SqlExpression;
@@ -298,6 +297,7 @@ export function createIndex(
   return db.execute(db.raw.sql`${syntax(statement)}`.affectedCount().build());
 }
 
+/** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */
 export function createIndexSql(
   table: string,
   name: string,

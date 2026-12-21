@@ -122,4 +122,29 @@ describe("ParadeDB index diagnostics helpers", () => {
       await client.query("DROP TABLE estimator_items");
     }
   });
+  for (const concurrently of [false, true]) {
+    it(`creates an index through Prisma with concurrently=${concurrently}`, async () => {
+      await client.query(
+        "CREATE TABLE direct_items (id int primary key, title text)",
+      );
+      try {
+        await indexing.createIndex(
+          db,
+          "public.direct_items",
+          "direct_items_idx",
+          ["id", "title"],
+          { concurrently, targetSegmentCount: 1 },
+        );
+        const result = await client.query(
+          "SELECT pg_get_indexdef(indexrelid) AS definition FROM pg_index WHERE indexrelid = 'direct_items_idx'::regclass AND indisvalid",
+        );
+        assert.match(
+          result.rows[0].definition,
+          /USING paradedb .*target_segment_count.*1/,
+        );
+      } finally {
+        await client.query("DROP TABLE direct_items");
+      }
+    });
+  }
 });
