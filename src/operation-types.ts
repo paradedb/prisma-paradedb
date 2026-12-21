@@ -13,6 +13,7 @@ const fieldOperations = {
   paradeDbMatch: { self: text, impl: search.match },
   paradeDbMatchAny: { self: text, impl: search.matchAny },
   paradeDbMatchAll: { self: text, impl: search.matchAll },
+  paradeDbTermSet: { self: { traits: ["numeric"] }, impl: search.termSet },
   paradeDbTerm: { self: text, impl: search.term },
   paradeDbPhrase: { self: text, impl: search.phrase },
   paradeDbScore: { self: key, impl: search.score },

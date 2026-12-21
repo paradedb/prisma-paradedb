@@ -9,7 +9,7 @@ All notable changes to this project will be documented in this file. The format 
 ### Added
 
 - Create indexes directly with `indexing.createIndex`, including concurrent builds.
-- Match numeric values with `search.termSet`.
+- Match numeric values with `search.termSet` or `fn.paradeDbTermSet` using a nonempty array of numbers or bigints.
 - Inspect query plans with `diagnostics.explain` and index creation times with `diagnostics.indexCreatedAt`.
 - Combine ranked results with `search.rank` and `search.rrf`.
 
