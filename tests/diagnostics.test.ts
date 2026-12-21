@@ -31,8 +31,8 @@ describe("ParadeDB index diagnostics helpers", () => {
       "SELECT pdb.index_created_at($1::regclass) AS created",
       [name],
     );
-    assert.ok(row.index_created_at instanceof Date);
-    assert.deepStrictEqual(row.index_created_at, expected.rows[0].created);
+    assert.ok(row.created_at instanceof Date);
+    assert.deepStrictEqual(row.created_at, expected.rows[0].created);
   });
 
   it("reports the indexed rows across segments", async () => {

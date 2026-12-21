@@ -129,10 +129,10 @@ export function indexSegments(db: Database, index: string) {
 }
 
 export function indexCreatedAt(db: Database, index: string) {
-  return rows<{ index_created_at: Date }>(
+  return rows<{ created_at: Date }>(
     db,
-    sql`SELECT pdb.index_created_at(${index}::regclass) AS index_created_at`,
-    { index_created_at: "pg/timestamptz-date@1" },
+    sql`SELECT pdb.index_created_at(${index}::regclass) AS created_at`,
+    { created_at: "pg/timestamptz-date@1" },
   );
 }
 
