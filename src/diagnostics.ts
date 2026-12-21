@@ -1,4 +1,7 @@
-import type { SqlQueryPlan } from "@prisma/orm-family-sql/relational-core";
+import type {
+  RawSqlInterpolation,
+  SqlQueryPlan,
+} from "@prisma/orm-family-sql/relational-core";
 import type { AsyncIterableResult } from "@prisma/orm-postgres/components/runtime";
 import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
 import { sql, join, namedArgs, type SQL } from "./sql.ts";
@@ -6,7 +9,7 @@ import { sql, join, namedArgs, type SQL } from "./sql.ts";
 type Codec = keyof CodecTypes;
 type Statement = (
   parts: TemplateStringsArray,
-  query: SQL,
+  query: RawSqlInterpolation,
 ) => { returnsRow(columns: Record<string, Codec>): { build(): SqlQueryPlan } };
 
 type Database = {
@@ -123,6 +126,23 @@ export function indexSegments(db: Database, index: string) {
       max_doc: count,
     },
   );
+}
+
+export function indexCreatedAt(db: Database, index: string) {
+  return rows<{ index_created_at: Date }>(
+    db,
+    sql`SELECT pdb.index_created_at(${index}::regclass) AS index_created_at`,
+    { index_created_at: "pg/timestamptz-date@1" },
+  );
+}
+
+/** Explain a query builder without executing the query. */
+export async function explain(db: Database, query: RawSqlInterpolation) {
+  const plan = db.raw.sql`EXPLAIN (COSTS OFF) ${query}`
+    .returnsRow({ "QUERY PLAN": text })
+    .build();
+  const lines = await db.query(plan as SqlQueryPlan<{ "QUERY PLAN": string }>);
+  return lines.map((row) => row["QUERY PLAN"]).join("\n");
 }
 
 export function indexes(db: Database) {

@@ -24,6 +24,17 @@ describe("ParadeDB index diagnostics helpers", () => {
     await db.close();
   });
 
+  it("reads the creation time of a schema-qualified index", async () => {
+    const name = "public." + index;
+    const [row] = await diagnostics.indexCreatedAt(db, name);
+    const expected = await client.query(
+      "SELECT pdb.index_created_at($1::regclass) AS created",
+      [name],
+    );
+    assert.ok(row.index_created_at instanceof Date);
+    assert.deepStrictEqual(row.index_created_at, expected.rows[0].created);
+  });
+
   it("reports the indexed rows across segments", async () => {
     const indexes = await diagnostics.indexes(db);
     const segments = await diagnostics.indexSegments(db, index);
