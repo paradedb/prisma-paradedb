@@ -611,16 +611,28 @@ describe("synonym expansion", () => {
     assert.ok(rows[1].alternatives.includes("couch"));
   });
 
-  it("uses the partial synonym index for a schema-qualified table", async () => {
-    const expansion = search.expand("couch", "public.shop_synonyms", "rule", {
-      set_name: "shop",
+  const synonyms = db.sql.public.shop_synonyms;
+  for (const table of ["public.shop_synonyms", synonyms] as const) {
+    const kind = typeof table === "string" ? "schema-qualified" : "mapped";
+    it(`uses the partial synonym index for a ${kind} table`, async () => {
+      const expansion = search.expand("couch", table, "rule", {
+        set_name: "shop",
+      });
+      const query = ids.where((f) => search.parse(f.description, expansion));
+      assert.ok(
+        db.toSql(query.build()).sql.includes('FROM "public"."shop_synonyms"'),
+      );
+      assert.deepStrictEqual(await db.query(query.build()), [{ id: 24 }]);
+      assert.match(
+        await diagnostics.explain(db, query),
+        /Synonyms: shop_synonyms_idx/,
+      );
     });
-    const query = ids.where((f) => search.parse(f.description, expansion));
-    assert.deepStrictEqual(await db.query(query.build()), [{ id: 24 }]);
-    assert.match(
-      await diagnostics.explain(db, query),
-      /Synonyms: shop_synonyms_idx/,
-    );
+  }
+
+  it("checks rule column names on mapped tables", () => {
+    // @ts-expect-error The mapped table has no column named rules.
+    search.expand("couch", synonyms, "rules");
   });
 
   it("escapes set names containing quotes and backslashes", () => {

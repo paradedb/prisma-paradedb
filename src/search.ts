@@ -1,3 +1,4 @@
+import type { AnyFromSource } from "@prisma/orm-family-sql/relational-core/ast";
 import { SqlExpression } from "@prisma/orm-family-sql/contract/sql-expression";
 import type { CodecTypes } from "@prisma/orm-postgres/contract-types";
 import {
@@ -168,15 +169,32 @@ export function matchAny(
   return predicate`${column} ||| ${renderSearchValue(value)}`;
 }
 
-// Inline the set predicate so PostgreSQL can select a partial synonym index.
+type SynonymTable = {
+  readonly columns: object;
+  buildAst(): AnyFromSource;
+};
+
+function synonymTableName(table: string | SynonymTable) {
+  if (typeof table === "string") return tableName(table);
+  const source = table.buildAst();
+  if (source.kind !== "table-source") {
+    throw new TypeError("Synonym rules require a table");
+  }
+  return source.namespaceId === undefined
+    ? identifier(source.name)
+    : identifier(source.namespaceId) + "." + identifier(source.name);
+}
+
 export type ExpandOptions =
   Record<string, string | number | boolean | readonly string[]> | SqlExpression;
-export function expand(
+
+export function expand<T extends string | SynonymTable>(
   text: string | Field,
-  table: string,
-  rule: string,
+  table: T,
+  rule: T extends SynonymTable ? keyof T["columns"] & string : string,
   where: ExpandOptions = {},
 ) {
+  // Inline the set predicate so PostgreSQL can select a partial synonym index.
   const filters =
     where instanceof SqlExpression
       ? [where.text]
@@ -191,7 +209,7 @@ export function expand(
           return column + " = " + literal;
         });
   const clause = filters.length ? " WHERE " + filters.join(" AND ") : "";
-  return sql`(SELECT pdb.expand(${text}, ${syntax(identifier(rule))}) FROM ${syntax(tableName(table) + clause)})`;
+  return sql`(SELECT pdb.expand(${text}, ${syntax(identifier(rule))}) FROM ${syntax(synonymTableName(table) + clause)})`;
 }
 
 export function phrase(
