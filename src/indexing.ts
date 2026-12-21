@@ -1,4 +1,9 @@
 import type {
+  RawAffectedCountQuery,
+  SqlQueryPlan,
+  SqlStatementStats,
+} from "@prisma/orm-family-sql/relational-core";
+import type {
   ColumnRef,
   DeferredIndexColumn,
   DeferredIndexExpression,
@@ -6,6 +11,7 @@ import type {
 import { SqlExpression } from "@prisma/orm-family-sql/contract/sql-expression";
 import type { IndexTypes } from "./index-types.ts";
 import {
+  syntax,
   identifier,
   tableName,
   quote,
@@ -260,14 +266,43 @@ export function qualifiedIndexName(
 }
 
 /** Standalone DDL for builds outside the Prisma contract, including CONCURRENTLY. */
+type CreateIndexOptions = ParadedbIndexOptions & {
+  concurrently?: boolean;
+  where?: SqlExpression;
+};
+
+type Database = {
+  raw: {
+    sql(
+      parts: TemplateStringsArray,
+      statement: SQL,
+    ): { affectedCount(): RawAffectedCountQuery };
+  };
+  execute(plan: SqlQueryPlan): Promise<SqlStatementStats>;
+};
+
+/** Create an index on an existing table. Run concurrent builds outside a transaction. */
+export function createIndex(
+  db: Database,
+  table: string,
+  name: string,
+  fields: readonly [IndexField, ...IndexField[]],
+  options: CreateIndexOptions = {},
+) {
+  const statement = createIndexSql(
+    table,
+    name,
+    indexExpression(...fields),
+    options,
+  );
+  return db.execute(db.raw.sql`${syntax(statement)}`.affectedCount().build());
+}
+
 export function createIndexSql(
   table: string,
   name: string,
   expression: SqlExpression,
-  options: ParadedbIndexOptions & {
-    concurrently?: boolean;
-    where?: SqlExpression;
-  } = {},
+  options: CreateIndexOptions = {},
 ) {
   const settings = Object.entries(indexOptions(options)).map(
     ([k, v]) => k + "=" + (typeof v === "number" ? numeric(v) : quote(v)),
