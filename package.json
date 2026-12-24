@@ -70,17 +70,17 @@
     "generate": "cd tests && prisma contract emit"
   },
   "peerDependencies": {
-    "@prisma/orm-family-sql": "8.0.0-rc.29",
-    "@prisma/orm-postgres": "8.0.0-rc.29",
-    "@prisma/orm-target-postgres": "8.0.0-rc.29"
+    "@prisma/orm-family-sql": "^8.0.1",
+    "@prisma/orm-postgres": "^8.0.1",
+    "@prisma/orm-target-postgres": "^8.0.1"
   },
   "devDependencies": {
-    "@prisma/cli-engine": "0.12.2",
+    "@prisma/cli-engine": "0.12.5",
     "@types/node": "^26.0.1",
     "@types/pg": "8.23.1",
     "pg": "8.23.1",
     "prettier": "^3.9.6",
-    "prisma": "8.0.0-rc.45",
+    "prisma": "8.0.1",
     "typescript": "7.0.2"
   },
   "packageManager": "pnpm@11.23.0",
