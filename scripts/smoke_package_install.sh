@@ -14,7 +14,7 @@ cd "${ROOT_DIR}"
 
 PKG_NAME="$(node -p "require('./package.json').name")"
 VERSION="$(node -p "require('./package.json').version")"
-PRISMA_VERSION="$(node -p "require('./package.json').peerDependencies['@prisma/orm-postgres']")"
+PRISMA_VERSION="$(node -p "require('./package.json').devDependencies.prisma")"
 CLI_ENGINE_VERSION="$(node -p "require('./package.json').devDependencies['@prisma/cli-engine']")"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prisma-paradedb-smoke.XXXXXX")"

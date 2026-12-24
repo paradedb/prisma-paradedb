@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Requires Prisma ORM 8.0.1 or a later 8.x release. Use the `prisma` CLI version that matches your Prisma ORM version.
+
 ## [0.6.0] - 2026-12-21
 
 ### Added
