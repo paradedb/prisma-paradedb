@@ -6,8 +6,15 @@ All notable changes to this project will be documented in this file. The format 
 
 ## [0.7.0] - 2026-12-26
 
+### Added
+
+- Pass `{ metric: "cosine" }` or `{ metric: "ip" }` to `<field>_nearest` for cosine or negative inner product. L2 remains the default.
+- Declare `paradedb.Vector(8)` in Prisma schemas and use Prisma pgvector columns with ParadeDB distance functions.
+- Combine ranked results with `search.rrf`.
+
 ### Changed
 
+- **Breaking:** `.using.<index>(text)` searches for literal terms by default. Pass `{ parse: true }` to use query syntax.
 - **Breaking:** Requires Prisma ORM 8.0.1 or a later 8.x release. Use the `prisma` CLI version that matches your Prisma ORM version.
 
 ## [0.6.0] - 2026-12-21

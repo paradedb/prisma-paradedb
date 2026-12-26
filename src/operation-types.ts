@@ -38,7 +38,7 @@ const fieldOperations = {
   paradeDbAll: { self: key, impl: search.all },
 } as const;
 
-// One function works for both vector codecs. Preserve the generic operands
+// One function works for ParadeDB and Prisma vector codecs. Preserve the generic operands
 // so nullable columns keep their result types in the SQL builder.
 const vectorOperations = {
   paradeDbCosineDistance: { impl: search.cosineDistance },

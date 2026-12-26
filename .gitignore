@@ -21,3 +21,4 @@ Thumbs.db
 tests/generated/
 tests/migrations/
 __pycache__/
+tests/psl/generated/

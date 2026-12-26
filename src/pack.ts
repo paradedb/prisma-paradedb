@@ -13,6 +13,21 @@ const metadata = {
   targetId: "postgres",
   version: manifest.version,
   indexTypes: paradedbIndexTypes,
+  authoring: {
+    type: {
+      paradedb: {
+        Vector: {
+          kind: "typeConstructor",
+          inferred: true,
+          args: [{ kind: "value", dataType: "pg/int4", name: "dimensions" }],
+          output: {
+            codecId: "paradedb/vector@1",
+            typeParams: { dimensions: { kind: "arg", index: 0 } },
+          },
+        },
+      },
+    },
+  },
   dataTypes: [nativeVector],
   types: {
     codecTypes: {

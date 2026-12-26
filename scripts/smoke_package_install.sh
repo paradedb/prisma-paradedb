@@ -52,6 +52,7 @@ JSON
 
 pnpm add \
   "@prisma/orm-postgres@${PRISMA_VERSION}" \
+  "@prisma/orm-extension-pgvector@${PRISMA_VERSION}" \
   "@prisma/orm-family-sql@${PRISMA_VERSION}" \
   "@prisma/orm-target-postgres@${PRISMA_VERSION}" \
   "@prisma/cli-engine@${CLI_ENGINE_VERSION}" \
@@ -92,3 +93,50 @@ EOF_TS
 
 "${ROOT_DIR}/node_modules/.bin/tsc" --module nodenext --resolveJsonModule --strict --skipLibCheck --noEmit consumer.ts
 node consumer.ts
+
+# Exercise schema authoring alongside Prisma's own vector extension.
+cp "${ROOT_DIR}/tests/psl/contract.prisma" .
+cat >>contract.prisma <<'SCHEMA'
+
+model Legacy {
+  id Int @id
+  embedding pgvector.Vector(8)
+}
+SCHEMA
+cat >prisma.config.ts <<'CONFIG'
+import { definePrismaConfig } from "@prisma/cli-engine";
+import { defineConfig } from "@prisma/orm-postgres/config";
+import paradedb from "@paradedb/prisma-paradedb/control";
+import pgvector from "@prisma/orm-extension-pgvector/control";
+
+export default definePrismaConfig({
+  orm: defineConfig({
+    contract: "./contract.prisma",
+    output: "./generated",
+    extensions: [paradedb, pgvector],
+    db: { connection: "" },
+  }),
+});
+CONFIG
+"${ROOT_DIR}/node_modules/.bin/prisma" contract emit
+cat >schema.ts <<'TS'
+import { search } from "@paradedb/prisma-paradedb";
+import runtime from "@paradedb/prisma-paradedb/runtime";
+import pgvector from "@prisma/orm-extension-pgvector/runtime";
+import postgres from "@prisma/orm-postgres/runtime";
+import { contractFromJson } from "@prisma/orm-postgres/static";
+import type { Contract } from "./generated/contract.d.ts";
+import json from "./generated/contract.json" with { type: "json" };
+
+const db = postgres({contract: contractFromJson<Contract>(json), extensions: [runtime, pgvector]});
+const vector = [1,2,3,4,5,6,7,8];
+db.orm.public.Product.using.products_search("shoes").limit(5);
+db.orm.public.Product.using.embedding_nearest(vector, { metric: "cosine" }).limit(5);
+const plan = db.sql.public.Legacy.select(f => ({
+  distance: search.cosineDistance(f.embedding, vector),
+})).build();
+const { sql } = db.toSql(plan);
+if (!sql.includes("<=>") || !sql.includes("::vector")) throw new Error(sql);
+TS
+"${ROOT_DIR}/node_modules/.bin/tsc" --module nodenext --resolveJsonModule --strict --skipLibCheck --noEmit schema.ts
+node schema.ts

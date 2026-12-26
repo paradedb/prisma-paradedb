@@ -68,48 +68,55 @@ describe("ParadeDB indexing helpers", () => {
     );
   });
 
-  it("applies the index with prisma db init", async (context) => {
-    const { rows } = await client.query(
-      "SELECT rolcreatedb OR rolsuper AS allowed FROM pg_roles WHERE rolname=current_user",
-    );
-    if (!rows[0].allowed) return context.skip("Requires CREATEDB");
-    const name = "prisma_" + randomUUID().replaceAll("-", "");
-    const url = new URL(connectionString);
-    url.pathname = "/" + name;
-    url.searchParams.delete("database");
-    url.searchParams.delete("dbname");
-    await client.query(`CREATE DATABASE ${name}`);
-    try {
-      const options = {
-        cwd: "tests",
-        env: { ...process.env, DATABASE_URL: url.href },
-      };
-      execFileSync(
-        "prisma",
-        ["db", "init", "--yes", "--no-advance-ref"],
-        options,
+  for (const cwd of ["tests", "tests/psl"]) {
+    it(`applies the ${cwd} contract with prisma db init`, async (context) => {
+      const { rows } = await client.query(
+        "SELECT rolcreatedb OR rolsuper AS allowed FROM pg_roles WHERE rolname=current_user",
       );
-      execFileSync("prisma", ["db", "verify"], options);
-      const physicalName = indexing.indexName(
-        contract,
-        "mock_items",
-        "mock_items_search_idx",
+      if (!rows[0].allowed) return context.skip("Requires CREATEDB");
+      const name = "prisma_" + randomUUID().replaceAll("-", "");
+      const url = new URL(connectionString);
+      url.pathname = "/" + name;
+      url.searchParams.delete("database");
+      url.searchParams.delete("dbname");
+      await client.query(
+        `CREATE DATABASE ${name}${cwd === "tests/psl" ? " TEMPLATE template0" : ""}`,
       );
-      const database = new pg.Client({ connectionString: url.href });
-      await database.connect();
       try {
-        const { rows } = await database.query(
-          "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mock_items' AND indexname = $1",
-          [physicalName],
+        const options = {
+          cwd,
+          env: { ...process.env, DATABASE_URL: url.href },
+        };
+        if (cwd === "tests/psl")
+          execFileSync("prisma", ["contract", "emit"], options);
+        execFileSync(
+          "prisma",
+          ["db", "init", "--yes", "--no-advance-ref"],
+          options,
         );
-        assert.deepStrictEqual(rows, [{ indexname: physicalName }]);
+        execFileSync("prisma", ["db", "verify"], options);
+        if (cwd === "tests/psl") return;
+        const physicalName = indexing.indexName(
+          contract,
+          "mock_items",
+          "mock_items_search_idx",
+        );
+        const database = new pg.Client({ connectionString: url.href });
+        await database.connect();
+        try {
+          const { rows } = await database.query(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'mock_items' AND indexname = $1",
+            [physicalName],
+          );
+          assert.deepStrictEqual(rows, [{ indexname: physicalName }]);
+        } finally {
+          await database.end();
+        }
       } finally {
-        await database.end();
+        await client.query(`DROP DATABASE ${name} WITH (FORCE)`);
       }
-    } finally {
-      await client.query(`DROP DATABASE ${name} WITH (FORCE)`);
-    }
-  });
+    });
+  }
 
   it("renders tokenizers", () => {
     for (const [value, expected] of [

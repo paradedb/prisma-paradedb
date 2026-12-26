@@ -30,7 +30,7 @@ type TextField = Extract<
   Field
 >;
 type VectorField = Expression<{
-  codecId: "paradedb/vector@1" | "paradedb/pgvector@1";
+  codecId: "paradedb/vector@1" | "paradedb/pgvector@1" | "pg/vector@1";
   nullable: boolean;
   many?: never;
 }>;
@@ -570,7 +570,8 @@ function renderStringArray(values: string[]): SQL {
 function vector(
   field: Field,
   value: readonly number[] | Field,
-  kind: "pdb.vector" | "vector" = columnType(field)?.startsWith("vector(")
+  kind: "pdb.vector" | "vector" = field.returnType.codecId === "pg/vector@1" ||
+  columnType(field)?.startsWith("vector(")
     ? "vector"
     : "pdb.vector",
 ) {
@@ -626,4 +627,30 @@ export function innerProduct<
   R extends readonly number[] | VectorField,
 >(field: L, value: R, kind?: "pdb.vector" | "vector") {
   return distance(field, value, "<#>", kind);
+}
+
+/** Sum the reciprocal ranks of full-joined result sets. A missing id contributes zero. */
+export function rrf(
+  branches: readonly {
+    id: Field;
+    orderBy: Field;
+    direction?: "asc" | "desc";
+    weight?: number;
+  }[],
+  k = 60,
+) {
+  if (!branches.length || !Number.isSafeInteger(k) || k < 0)
+    throw new RangeError(
+      "Expected ranked branches and a non-negative integer k",
+    );
+  const terms = branches.map(({ id, orderBy, direction, weight = 1 }) => {
+    if (!Number.isFinite(weight))
+      throw new RangeError("Expected a finite weight");
+    const order = syntax(direction === "desc" ? "DESC" : "ASC");
+    return sql`CASE WHEN ${id} IS NULL THEN 0 ELSE ${weight}::float8 / (${k} + rank() OVER (ORDER BY ${orderBy} ${order} NULLS LAST, ${id} NULLS LAST)) END`;
+  });
+  return expression({
+    codecId: "pg/float8@1",
+    nullable: false,
+  })`${terms.reduce((a, b) => sql`${a} + ${b}`)}`;
 }

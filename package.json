@@ -5,6 +5,7 @@
   "keywords": [
     "paradedb",
     "prisma",
+    "prisma-orm-extension",
     "postgres",
     "postgresql",
     "search",
