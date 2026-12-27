@@ -47,60 +47,6 @@ The official [Prisma](https://www.prisma.io/) integration for ParadeDB. Get star
 | PostgreSQL           | 15+       |
 | ParadeDB / pg_search | 0.28.1+   |
 
-## Declare a search index in your Prisma contract
-
-Register `@paradedb/prisma-paradedb/control` in your Prisma config and `@paradedb/prisma-paradedb/runtime` when creating the client. With this contract, `prisma db init` installs `pg_search` and creates the index. The database server must have the extension available.
-
-```prisma
-// use prisma-8
-
-capabilities {
-  +postgres15
-  +postgresDriver
-}
-
-namespace paradedb {
-  extension pg_search {}
-}
-
-model Product {
-  id Int @id
-  description String
-  embedding paradedb.Vector(8)
-
-  @@index(name: "products_search", type: "paradedb", expression: sql`id, description, embedding pdb.vector_cosine_ops`)
-}
-```
-
-Run `prisma contract emit`, `prisma db init` and `prisma db verify` on a new database. Use the index name from the contract to search and rank products.
-
-```ts
-const products = db.orm.public.Product;
-await products.using.products_search("what's new?").limit(5).all();
-await products.using
-  .products_search("description:shoes", { parse: true })
-  .limit(5)
-  .all();
-
-await products.using
-  .embedding_nearest([1, 2, 3, 4, 5, 6, 7, 8], { metric: "cosine" })
-  .limit(5)
-  .all();
-```
-
-Match the metric to your index. Use `"l2"` (the default), `"cosine"`, or `"ip"` (negative inner product). Set `maxDistance` alongside `metric` to filter by the same distance.
-
-## Hybrid search
-
-After a full join of the text and vector results, use `search.rrf` in the select callback. Each branch contributes its weight divided by 60 plus its rank. Missing rows contribute zero.
-
-```ts
-const score = search.rrf([
-  { id: f.text.id, orderBy: f.text.score, direction: "desc" },
-  { id: f.vector.id, orderBy: f.vector.distance, weight: 0.7 },
-]);
-```
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, running tests, linting, and the PR workflow.
