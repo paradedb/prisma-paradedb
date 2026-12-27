@@ -10,7 +10,6 @@ All notable changes to this project will be documented in this file. The format 
 
 - Pass `{ metric: "cosine" }` or `{ metric: "ip" }` to `<field>_nearest` for cosine or negative inner product. L2 remains the default.
 - Declare `paradedb.Vector(8)` in Prisma schemas and use Prisma pgvector columns with ParadeDB distance functions.
-- Combine ranked results with `search.rrf`.
 
 ### Changed
 

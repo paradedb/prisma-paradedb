@@ -628,29 +628,3 @@ export function innerProduct<
 >(field: L, value: R, kind?: "pdb.vector" | "vector") {
   return distance(field, value, "<#>", kind);
 }
-
-/** Sum the reciprocal ranks of full-joined result sets. A missing id contributes zero. */
-export function rrf(
-  branches: readonly {
-    id: Field;
-    orderBy: Field;
-    direction?: "asc" | "desc";
-    weight?: number;
-  }[],
-  k = 60,
-) {
-  if (!branches.length || !Number.isSafeInteger(k) || k < 0)
-    throw new RangeError(
-      "Expected ranked branches and a non-negative integer k",
-    );
-  const terms = branches.map(({ id, orderBy, direction, weight = 1 }) => {
-    if (!Number.isFinite(weight))
-      throw new RangeError("Expected a finite weight");
-    const order = syntax(direction === "desc" ? "DESC" : "ASC");
-    return sql`CASE WHEN ${id} IS NULL THEN 0 ELSE ${weight}::float8 / (${k} + rank() OVER (ORDER BY ${orderBy} ${order} NULLS LAST, ${id} NULLS LAST)) END`;
-  });
-  return expression({
-    codecId: "pg/float8@1",
-    nullable: false,
-  })`${terms.reduce((a, b) => sql`${a} + ${b}`)}`;
-}

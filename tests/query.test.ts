@@ -796,39 +796,6 @@ describe("vector search", () => {
   });
 });
 
-it("fuses overlapping and disjoint ranked results", async () => {
-  const text = items
-    .select("id")
-    .where((f, fn) => fn.lte(f.id, 2))
-    .as("text");
-  const vector = items
-    .select("id")
-    .where((f, fn) => fn.gte(f.id, 2))
-    .orderBy("id")
-    .limit(2)
-    .as("vector");
-  const rows = await db.query(
-    items
-      .as("matched")
-      .innerJoin(text, (f, fn) => fn.eq(f.matched.id, f.text.id))
-      .outerFullJoin(vector, (f, fn) => fn.eq(f.text.id, f.vector.id))
-      .select((f, fn) => ({
-        id: fn.raw`coalesce(${f.text.id}, ${f.vector.id})`.returns("pg/int4@1"),
-        score: search.rrf([
-          { id: f.text.id, orderBy: f.text.id, direction: "desc" },
-          { id: f.vector.id, orderBy: f.vector.id, weight: 0.7 },
-        ]),
-      }))
-      .orderBy("id")
-      .build(),
-  );
-  assert.deepStrictEqual(rows, [
-    { id: 1, score: 1 / 62 },
-    { id: 2, score: 1 / 61 + 0.7 / 61 },
-    { id: 3, score: 0.7 / 62 },
-  ]);
-});
-
 describe("Prisma collection methods", () => {
   const items = db.orm.public.Item;
   it("ranks whole rows with and without a primary key", async () => {
