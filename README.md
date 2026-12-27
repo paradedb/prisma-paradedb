@@ -43,7 +43,7 @@ The official [Prisma](https://www.prisma.io/) integration for ParadeDB. Get star
 | Component            | Supported |
 | -------------------- | --------- |
 | Node                 | 22.18+    |
-| Prisma               | 8.0.1+    |
+| Prisma               | 8.0+      |
 | PostgreSQL           | 15+       |
 | ParadeDB / pg_search | 0.28.1+   |
 
