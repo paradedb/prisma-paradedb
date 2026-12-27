@@ -13,6 +13,10 @@ import { IdentifierRef } from "@prisma/orm-family-sql/relational-core/ast";
 import { SqlExpr } from "./sql.ts";
 import type { Field } from "./sql.ts";
 import type { ParseOptions } from "./search.ts";
+import type { VectorMetric } from "./indexing.ts";
+
+type SearchOptions = ParseOptions & { parse?: boolean };
+type NearestOptions = number | { metric?: VectorMetric; maxDistance?: number };
 
 type VectorCodec = "paradedb/vector@1" | "paradedb/pgvector@1";
 type SearchNames<M extends CollectionMethodModelType> = UniqueIndexNamesOfType<
@@ -21,7 +25,7 @@ type SearchNames<M extends CollectionMethodModelType> = UniqueIndexNamesOfType<
 >;
 type Methods<M extends CollectionMethodModelType> = {
   [Name in SearchNames<M>]: {
-    parameters: [query: string, options?: ParseOptions];
+    parameters: [query: string, options?: SearchOptions];
     filters: true;
     orders: true;
   };
@@ -33,7 +37,7 @@ type Methods<M extends CollectionMethodModelType> = {
       ? `${K}_nearest`
       : never
   ]: {
-    parameters: [vector: readonly number[], maxDistance?: number];
+    parameters: [vector: readonly number[], options?: NearestOptions];
     filters: false;
     orders: true;
   };
@@ -50,15 +54,15 @@ declare module "@prisma/orm-family-sql/relational-core/collection-methods" {
 }
 
 // Prisma supplies model accessors and orderable functions in each callback.
+type Distance = (field: Field, vector: readonly number[]) => { asc(): unknown };
 type Accessor = Record<string, Field>;
 function functions({ fns }: CollectionMethodTools) {
   return fns as {
     paradeDbParse(field: Field, query: string, options?: ParseOptions): unknown;
     paradeDbScore(field: Field): { desc(): unknown };
-    paradeDbL2Distance(
-      field: Field,
-      vector: readonly number[],
-    ): { asc(): unknown };
+    paradeDbL2Distance: Distance;
+    paradeDbCosineDistance: Distance;
+    paradeDbInnerProduct: Distance;
     ne(field: Field, value: null): unknown;
     lte(field: unknown, max: number): unknown;
   };
@@ -77,20 +81,53 @@ function search(fields: string[]): CollectionMethodBody {
     }
     throw new Error("ParadeDB search requires a mapped column");
   }
-  return (collection, query: string, options?: ParseOptions) =>
-    collection
+  return (
+    collection,
+    query: string,
+    { parse = false, ...options }: SearchOptions = {},
+  ) => {
+    // Whole rows require pdb.parse. Quote each term separately so punctuation
+    // is literal and whitespace does not turn the input into a phrase.
+    if (!parse) {
+      options.lenient ??= true;
+      query = query
+        .trim()
+        .split(/\s+/u)
+        .map((term) => JSON.stringify(term))
+        .join(" ");
+    }
+    return collection
       .where((model, tools) =>
         functions(tools).paradeDbParse(row(model), query, options),
       )
       .orderBy((model, tools) =>
         functions(tools).paradeDbScore(row(model)).desc(),
       );
+  };
 }
 
 function nearest(name: string, nullable: boolean): CollectionMethodBody {
-  return (collection, vector: readonly number[], maxDistance?: number) => {
-    const distance = (model: unknown, tools: CollectionMethodTools) =>
-      functions(tools).paradeDbL2Distance((model as Accessor)[name], vector);
+  return (
+    collection,
+    vector: readonly number[],
+    options: NearestOptions = {},
+  ) => {
+    const { metric = "l2", maxDistance } =
+      typeof options === "number" ? { maxDistance: options } : options;
+    const distance = (model: unknown, tools: CollectionMethodTools) => {
+      const fns = functions(tools);
+      const field = (model as Accessor)[name];
+      switch (metric) {
+        case "cosine":
+          return fns.paradeDbCosineDistance(field, vector);
+        case "ip":
+          return fns.paradeDbInnerProduct(field, vector);
+        case "l2":
+          return fns.paradeDbL2Distance(field, vector);
+        default:
+          throw new Error("Invalid vector metric");
+      }
+    };
     if (maxDistance !== undefined) {
       collection = collection.where((model, tools) =>
         functions(tools).lte(distance(model, tools), maxDistance),

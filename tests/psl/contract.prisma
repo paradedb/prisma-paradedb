@@ -1,0 +1,18 @@
+// use prisma-8
+
+capabilities {
+  +postgres15
+  +postgresDriver
+}
+
+namespace paradedb {
+  extension pg_search {}
+}
+
+model Product {
+  id Int @id
+  description String
+  embedding paradedb.Vector(8)
+
+  @@index(name: "products_search", type: "paradedb", expression: sql`id, description, embedding pdb.vector_cosine_ops`)
+}

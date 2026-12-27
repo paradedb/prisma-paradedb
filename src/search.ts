@@ -30,7 +30,7 @@ type TextField = Extract<
   Field
 >;
 type VectorField = Expression<{
-  codecId: "paradedb/vector@1" | "paradedb/pgvector@1";
+  codecId: "paradedb/vector@1" | "paradedb/pgvector@1" | "pg/vector@1";
   nullable: boolean;
   many?: never;
 }>;
@@ -570,7 +570,8 @@ function renderStringArray(values: string[]): SQL {
 function vector(
   field: Field,
   value: readonly number[] | Field,
-  kind: "pdb.vector" | "vector" = columnType(field)?.startsWith("vector(")
+  kind: "pdb.vector" | "vector" = field.returnType.codecId === "pg/vector@1" ||
+  columnType(field)?.startsWith("vector(")
     ? "vector"
     : "pdb.vector",
 ) {

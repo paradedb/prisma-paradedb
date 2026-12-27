@@ -160,7 +160,9 @@ export function vectorField(
     const pgvector =
       typeof type === "string"
         ? type === "vector"
-        : (type?.codecId ?? codecId) === "paradedb/pgvector@1";
+        : ["paradedb/pgvector@1", "pg/vector@1"].includes(
+            type?.codecId ?? codecId ?? "",
+          );
     return `${field} ${pgvector ? "" : "pdb."}vector_${metric}_ops`;
   });
 }

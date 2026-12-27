@@ -835,13 +835,32 @@ describe("Prisma collection methods", () => {
     const filtered = await items
       .where({ id: 3 })
       .select("id")
-      .using.mock_items_search_idx("description:running")
+      .using.mock_items_search_idx("description:running", { parse: true })
       .all();
     assert.deepStrictEqual(filtered, [{ id: 3 }]);
     const absent = await items.using
       .mock_items_search_idx("nonexistentterm")
       .all();
     assert.deepStrictEqual(absent, []);
+  });
+
+  it("treats punctuation and field syntax as plain text by default", async () => {
+    for (const input of [
+      "what's new?",
+      "size: 10",
+      "C++ (beginner",
+      'shoes "running',
+      "foo:shoes",
+      "AND",
+      "",
+    ]) {
+      await items.select("id").using.mock_items_search_idx(input).all();
+    }
+    const rows = await items
+      .select("id")
+      .using.mock_items_search_idx("NOT running")
+      .all();
+    assert.ok(rows.some((row) => row.id === 3));
   });
 
   it("uses model names and skips null pgvector embeddings", async () => {
@@ -853,7 +872,20 @@ describe("Prisma collection methods", () => {
       .using.pg_embedding_nearest([1, 0, 0])
       .all();
     assert.deepStrictEqual(rows, [{ id: 2 }, { id: 3 }]);
-    // Cosine would rank the longer parallel vector first.
+    await items.where({ id: 3 }).updateFirst({ pg_embedding: [10, 1, 0] });
+    const cosine = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0.1, 0], {
+        metric: "cosine",
+        maxDistance: 0.001,
+      })
+      .all();
+    assert.deepStrictEqual(cosine, [{ id: 3 }]);
+    const ip = await model
+      .where((i) => i.id.gt(1))
+      .using.pg_embedding_nearest([1, 0, 0], { metric: "ip" })
+      .all();
+    assert.deepStrictEqual(ip, [{ id: 3 }, { id: 2 }]);
     await items.where({ id: 3 }).updateFirst({ pg_embedding: [10, 0, 0] });
     const closest = await model
       .where((i) => i.id.gt(1))
