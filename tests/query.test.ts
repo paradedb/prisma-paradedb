@@ -908,3 +908,33 @@ describe("Prisma collection methods", () => {
     assert.ok(near.some((item) => item.id === 3));
   });
 });
+
+it("quotes dynamic JSON rules in order", () => {
+  assert.equal(
+    tokenizer.renderTokenizer(
+      tokenizer.jsonDynamic(
+        "match_key(it's)=literal",
+        "fallback_tokenizer=simple",
+      ),
+    ),
+    "pdb.json_dynamic('match_key(it''s)=literal','fallback_tokenizer=simple')",
+  );
+});
+
+it("casts the entire disjunction", async () => {
+  const plan = ids
+    .where((f) =>
+      search.dismax(
+        [
+          search.matchAny(f.description, "shoes"),
+          search.matchAny(f.category, "footwear"),
+        ],
+        0.2,
+      ),
+    )
+    .build();
+  const { sql, params } = db.toSql(plan);
+  assert.ok(sql.includes(" OR ") && sql.includes(")::pdb.dismax(0.2)"));
+  assert.deepStrictEqual(params, ["shoes", "footwear"]);
+  await db.query(plan);
+});

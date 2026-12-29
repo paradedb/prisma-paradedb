@@ -9,6 +9,10 @@ export type Tokenizer = {
   options?: TokenizerOptions;
 };
 
+export function jsonDynamic(firstRule: string, ...rules: string[]): Tokenizer {
+  return { name: "json_dynamic", args: [firstRule, ...rules] };
+}
+
 export function unicodeWords(options?: TokenizerOptions) {
   return { name: "unicode_words", args: [], options };
 }
